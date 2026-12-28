@@ -21,6 +21,58 @@ class Distributions {
     return sign * y;
   }
 
+  /// Student-t probability density function at [t] with [df] degrees of freedom.
+  static double studentTPdf(double t, double df) {
+    if (df <= 0) throw ArgumentError.value(df, 'df', 'must be > 0');
+    final coefficient =
+        exp(_logGamma((df + 1) / 2) - _logGamma(df / 2)) / sqrt(df * pi);
+    return coefficient * pow(1 + (t * t) / df, -(df + 1) / 2);
+  }
+
+  /// Gamma probability density function at [x] for shape [shape] and [scale].
+  static double gammaPdf(double x, double shape, double scale) {
+    if (shape <= 0) throw ArgumentError.value(shape, 'shape', 'must be > 0');
+    if (scale <= 0) throw ArgumentError.value(scale, 'scale', 'must be > 0');
+    if (x < 0) return 0;
+    final k = shape;
+    final theta = scale;
+    final exponent =
+        (k - 1) * log(x) - x / theta - k * log(theta) - _logGamma(k);
+    return exp(exponent);
+  }
+
+  /// Chi-squared probability density function at [x] with [df] degrees of
+  /// freedom (a Gamma(df/2, 2) distribution).
+  static double chiSquarePdf(double x, double df) => gammaPdf(x, df / 2, 2);
+
+  /// Log-gamma function `ln Γ(x)` (Lanczos approximation, g = 7).
+  static double logGamma(double x) => _logGamma(x);
+
+  static double _logGamma(double x) {
+    const coefficients = <double>[
+      0.99999999999980993,
+      676.5203681218851,
+      -1259.1392167224028,
+      771.32342877765313,
+      -176.61502916214059,
+      12.507343278686905,
+      -0.13857109526572012,
+      9.9843695780195716e-6,
+      1.5056327351493116e-7,
+    ];
+    if (x < 0.5) {
+      // Reflection formula: Γ(x)Γ(1-x) = π / sin(πx)
+      return log(pi / sin(pi * x)) - _logGamma(1 - x);
+    }
+    final z = x - 1;
+    var a = coefficients[0];
+    final t = z + 7.5;
+    for (var i = 1; i < coefficients.length; i++) {
+      a += coefficients[i] / (z + i);
+    }
+    return 0.5 * log(2 * pi) + (z + 0.5) * log(t) - t + log(a);
+  }
+
   /// Standard normal probability density function (PDF) at [x].
   static double normalPdf(double x) => exp(-0.5 * x * x) / sqrt(2 * pi);
 

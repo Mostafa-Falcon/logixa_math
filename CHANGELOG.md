@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.2.0] - 2026-12-30
+
+### Added
+- **`Quat`** — immutable quaternion math for 3-D rotations: `fromAxisAngle`, `fromEuler`, `fromRotationBetween`, `rotate`, `toEuler`, `slerp`, `conjugate`, `normalized`, `nearlyEquals`.
+- **`Numeric`** — compact numeric helpers: bit-packed `primeBitset` / `primesUpTo`, O(n) `rollingMean`, Welford one-pass `welfordStdDev`, deterministic 1-D `kMeans1D` (k-means++ seeding), `kNearest`, radix-2 `fft` / `ifft` with `fftInPlace`, `fft` (auto zero-pad) and `magnitudes`.
+- **`Complex`** — `tan`, `sinh`, `cosh`, `tanh`; `reciprocal()`; `log()` of zero now returns `-infinity + 0i` (matches `dart:math`) instead of throwing.
+- **`Distributions`** — `studentTPdf`, `gammaPdf`, `chiSquarePdf`, `logGamma` (Lanczos g = 7).
+- **Finance** — typed `Loan` description and `Finance.loanSchedule(Loan)` with financing fees, interest-only grace periods and balloon payments.
+
+### Verification
+- `dart format` clean, `dart analyze` clean, **104/104** tests passing.
+
+
 ## [1.1.1] - 2026-12-25
 
 ### Fixed

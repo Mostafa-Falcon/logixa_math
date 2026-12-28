@@ -70,6 +70,24 @@ class Complex {
     real * other.imaginary + imaginary * other.real,
   );
 
+  /// Tangent of this complex number.
+  Complex tan() => sin() / cos();
+
+  /// Hyperbolic sine of this complex number.
+  Complex sinh() => Complex(
+    _sinh(real) * math.cos(imaginary),
+    _cosh(real) * math.sin(imaginary),
+  );
+
+  /// Hyperbolic cosine of this complex number.
+  Complex cosh() => Complex(
+    _cosh(real) * math.cos(imaginary),
+    _sinh(real) * math.sin(imaginary),
+  );
+
+  /// Hyperbolic tangent of this complex number.
+  Complex tanh() => sinh() / cosh();
+
   /// Divides this complex number by [other].
   ///
   /// Throws [ArgumentError] if [other] is zero.
@@ -86,6 +104,17 @@ class Complex {
 
   /// Scales this complex number by a real [scalar].
   Complex scale(double scalar) => Complex(real * scalar, imaginary * scalar);
+
+  /// Multiplicative inverse `1 / z` (the conjugate divided by |z|²).
+  ///
+  /// Throws [ArgumentError] if this complex number is zero.
+  Complex reciprocal() {
+    final denom = magnitudeSquared;
+    if (denom == 0) {
+      throw ArgumentError('Cannot invert complex number zero.');
+    }
+    return Complex(real / denom, -imaginary / denom);
+  }
 
   /// Raises this complex number to a real [exponent] using polar form.
   Complex pow(num exponent) {
@@ -117,11 +146,11 @@ class Complex {
 
   /// Principal natural logarithm `ln(z)`.
   ///
-  /// Throws [ArgumentError] if `this == Complex.zero`.
+  /// Returns `-infinity + 0i` when `this` is zero (matches `dart:math`).
   Complex log() {
     final r = magnitude;
     if (r == 0) {
-      throw ArgumentError('Logarithm of zero is undefined.');
+      return const Complex(double.negativeInfinity, 0);
     }
     return Complex(math.log(r), phase);
   }

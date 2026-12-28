@@ -436,4 +436,103 @@ class Finance {
     final remaining = life - year + 1;
     return (cost - salvage) * remaining / sum;
   }
+
+  /// Schedules a [loan] and returns the full amortization table.
+  ///
+  /// Convenience wrapper around `amortizationSchedule` that accepts a typed
+  /// [Loan] description (annual rate, payment frequency, fees and grace
+  /// periods) and returns every installment in order.
+  static List<AmortizationEntry> loanSchedule(Loan loan) {
+    final periodicRate = loan.periodicRate;
+    final n = loan.periods;
+    if (n <= 0 || loan.principal <= 0) return const [];
+    final entries = <AmortizationEntry>[];
+    var balance = loan.principal + loan.financingFees;
+    final pmt = loan.balloon > 0
+        ? payment(max(0, balance - loan.balloon), periodicRate, n)
+        : payment(balance, periodicRate, n);
+    for (var period = 1; period <= n; period++) {
+      final interest = balance * periodicRate;
+      if (period <= loan.gracePeriods) {
+        // Interest-only grace period: payment covers interest only.
+        final payment = interest;
+        balance = max(0, balance);
+        entries.add(
+          AmortizationEntry(
+            period: period,
+            payment: payment,
+            principal: 0,
+            interest: interest,
+            remainingBalance: balance,
+          ),
+        );
+        continue;
+      }
+      final last = period == n;
+      var principalPaid = last ? balance : pmt - interest;
+      if (principalPaid > balance) principalPaid = balance;
+      balance = max(0, balance - principalPaid);
+      entries.add(
+        AmortizationEntry(
+          period: period,
+          payment: principalPaid + interest + (last ? loan.balloon : 0),
+          principal: principalPaid,
+          interest: interest,
+          remainingBalance: balance,
+        ),
+      );
+    }
+    return entries;
+  }
+}
+
+/// Typed loan description used by [Finance.loanSchedule].
+class Loan {
+  /// Creates a loan description.
+  ///
+  /// [annualRate] is a decimal rate (e.g. `0.12` for 12%).
+  /// [paymentsPerYear] defaults to 12 (monthly installments).
+  const Loan({
+    required this.principal,
+    required this.annualRate,
+    required this.years,
+    this.paymentsPerYear = 12,
+    this.financingFees = 0,
+    this.gracePeriods = 0,
+    this.balloon = 0,
+  });
+
+  /// Borrowed amount.
+  final double principal;
+
+  /// Nominal annual interest rate as a decimal.
+  final double annualRate;
+
+  /// Loan term in years.
+  final int years;
+
+  /// Number of installments per year (12 monthly, 4 quarterly, ...).
+  final int paymentsPerYear;
+
+  /// Upfront fees rolled into the financed balance.
+  final double financingFees;
+
+  /// Leading periods that are interest-only.
+  final int gracePeriods;
+
+  /// Remaining balance due at the last installment.
+  final double balloon;
+
+  /// Interest rate per installment.
+  double get periodicRate => annualRate / paymentsPerYear;
+
+  /// Total number of installments.
+  int get periods => years * paymentsPerYear;
+
+  /// Regular installment amount (excluding the final balloon).
+  double get installment => Finance.payment(
+    max(0, principal + financingFees - (balloon > 0 ? balloon : 0)),
+    periodicRate,
+    periods,
+  );
 }
