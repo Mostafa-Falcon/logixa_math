@@ -2,7 +2,7 @@
 
 A comprehensive, production-grade mathematical, statistical, financial, ERP, geodesic, and algorithmic library for **Dart and Flutter**.
 
-Built and maintained by **Engineer Mustafa Moussa (Abu Rahim)** — **[logixa digital systems](https://logixa-lx.vercel.app/)**.
+Built and maintained by **Engineer Mustafa Moussa (Abu Rahim)** — **[logixa digital systems](https://logixa-ds.vercel.app/)**.
 
 Designed with strict static analysis (`very_good_analysis`), full Dartdoc coverage, zero unnecessary dependencies, numerical stability, and practical real-world defaults for ERP systems, HR/payroll engines, logistics & location-aware apps, and scientific computation.
 
@@ -99,7 +99,7 @@ If `logixa_math` helps your project, please give the package a **like on pub.dev
 
 - **Like on pub.dev**: [pub.dev/packages/logixa_math](https://pub.dev/packages/logixa_math)
 - **Comments, issues or ideas**: [github.com/Mostafa-Falcon/logixa_math/issues](https://github.com/Mostafa-Falcon/logixa_math/issues)
-- **Contact the team**: [logixa-lx.vercel.app](https://logixa-lx.vercel.app/)
+- **Contact the team**: [logixa-ds.vercel.app](https://logixa-ds.vercel.app/)
 
 Feedback is always welcome — report a bug, request a feature, or tell us how you use the package.
 
@@ -107,4 +107,4 @@ Feedback is always welcome — report a bug, request a feature, or tell us how y
 
 MIT — see the [LICENSE](LICENSE) file.
 
-Developed and maintained by **Engineer Mustafa Moussa (Abu Rahim)** — **[logixa digital systems](https://logixa-lx.vercel.app/)**
+Developed and maintained by **Engineer Mustafa Moussa (Abu Rahim)** — **[logixa digital systems](https://logixa-ds.vercel.app/)**
