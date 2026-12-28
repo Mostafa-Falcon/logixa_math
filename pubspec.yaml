@@ -1,0 +1,27 @@
+name: logixa_math
+version: 1.1.1
+license: MIT
+homepage: https://logixa-lx.vercel.app/
+documentation: https://logixa-lx.vercel.app/
+issue_tracker: https://github.com/Mostafa-Falcon/logixa_math/issues
+repository: https://github.com/Mostafa-Falcon/logixa_math
+description: >-
+  Comprehensive math library for Dart and Flutter covering core math, linear
+  algebra, calculus, statistics, finance, HR payroll, ERP inventory, geodesy,
+  and classic algorithms.
+topics:
+  - math
+  - statistics
+  - finance
+  - algorithms
+  - erp
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  meta: ^1.12.0
+
+dev_dependencies:
+  test: ^1.25.0
+  very_good_analysis: ^8.0.0
