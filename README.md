@@ -40,7 +40,7 @@ Designed with strict static analysis (`very_good_analysis`), full Dartdoc covera
 
 ```yaml
 dependencies:
-  logixa_math: ^1.2.2
+  logixa_math: ^1.3.0
 ```
 
 ```dart
@@ -133,10 +133,22 @@ Every operation that has to round follows one documented rule:
 | --- | --- |
 | `Money.fromMajor(amount)` | Half-away-from-zero to the currency's `scale` (for example `1.005` → `1.01`, `-1.005` → `-1.01`). |
 | `Money.parse('12.345')` | Half-away-from-zero, applied to the first dropped digit. |
-| `Money.multiply(factor)` | Half-away-from-zero. |
+| `Money.multiply(factor)` | Half-away-from-zero, computed with exact `BigInt`/rational arithmetic (no `double` in the value path). |
 | `Money.addTax(rate)` | `this + multiply(rate)` — half-away-from-zero on the tax part only. |
-| `Money.extractTax(rate)` / `netFromGrossTax(rate)` | Half-away-from-zero on the computed net part. |
-| `Money.allocate(weights)` / `split(parts)` | **Largest-remainder** (Hamilton) apportionment: each share is floored, then leftover minor units go to the shares with the largest remainders, so the shares always sum exactly to the original amount. |
+| `Money.extractTax(rate)` / `netFromGrossTax(rate)` | Half-away-from-zero on the exact rational net part (`rate / (1 + rate)` with no `double` division). |
+| `Money.allocate(weights)` / `split(parts)` | **Largest-remainder** (Hamilton) apportionment: each share is floored, then leftover minor units go to the shares with the largest remainders (ties broken by lower index), so the shares always sum exactly to the original amount. |
+
+Every value-producing operation converts its `num` argument to an exact
+rational from the shortest decimal representation (`0.15` → `3/20`,
+`1 / 3` → `3333333333333333 / 10^16`) and then rounds with integer arithmetic.
+`double` is only used by `toDouble()` for display and charts, so huge amounts
+and repeating decimals never lose precision. For example:
+
+```dart
+// 10^30 cents * 0.15 is exact, even though a double cannot represent it.
+final huge = Money.fromMinorUnits(BigInt.parse('1${'0' * 30}'));
+huge.multiply(0.15).minorUnits; // 150000000000000000000000000000
+```
 
 Invalid rates are rejected up front: `addTax` requires a finite rate `>= 0`,
 `netFromGrossTax` / `extractTax` require a finite rate `> -1`, and

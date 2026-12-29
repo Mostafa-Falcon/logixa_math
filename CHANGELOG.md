@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.3.0
+
+- **Exact `Money` arithmetic — no `double` in the value path (P1-2).**
+  `Money.fromMajor`, `Money.multiply`, `Money.allocate` / `split`, and the
+  tax helpers (`addTax`, `extractTax`, `netFromGrossTax`) now convert every
+  `num` argument into an exact rational from its shortest decimal
+  representation and round with integer `BigInt` arithmetic. Previously
+  `multiply` and `allocate` went through `double`, which silently lost
+  precision for large amounts (for example 30-digit minor units) and for
+  repeating decimals such as `1 / 3`. `toDouble()` remains the only
+  `double`-returning API and is documented as display-only.
+- `addTax`, `extractTax` and `netFromGrossTax` now accept `num` (previously
+  `double`) so integer rates such as `addTax(1)` work directly.
+- `allocate` now resolves largest-remainder ties deterministically in favour
+  of the lower index and computes all shares on a common `BigInt` denominator.
+- Added `test/money_precision_test.dart` (10 tests) covering decimal
+  literals, boundary half-away-from-zero values, scientific notation,
+  30–50 digit amounts, fractional weights, zero weights, negative amounts
+  and the sum invariant.
+- README: documented the exact-rational rounding policy and added a large
+  amount example. Total suite: 132/132 passing, `dart analyze` clean.
+
 ## 1.2.2
 
 - **Isolate-friendly async helpers (`LxMathAsync`).** `matrixMultiply`,

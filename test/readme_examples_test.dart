@@ -113,6 +113,13 @@ void main() {
         '33.33',
         '33.33',
       ]);
+
+      // Exact rational arithmetic: 10^30 cents * 0.15 is exact.
+      final huge = Money.fromMinorUnits(BigInt.parse('1${'0' * 30}'));
+      expect(
+        huge.multiply(0.15).minorUnits,
+        BigInt.parse('150000000000000000000000000000'),
+      );
     });
 
     test('Running heavy computations off the UI isolate', () async {

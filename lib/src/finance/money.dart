@@ -19,7 +19,14 @@ class Money implements Comparable<Money> {
   factory Money.zero({int scale = 2, String currency = 'USD'}) =>
       Money.fromMinorUnits(BigInt.zero, scale: scale, currency: currency);
 
-  /// Creates a monetary amount from a decimal [num], rounding half-away-from-zero.
+  /// Creates a monetary amount from a decimal [amount], rounding
+  /// half-away-from-zero.
+  ///
+  /// The conversion is exact for every decimal literal (`10.005`, `0.15`,
+  /// `19.99`): the value is converted to an exact rational from its shortest
+  /// decimal representation instead of being multiplied in IEEE-754 `double`
+  /// space, so large amounts and boundary values (for example `1.005`) never
+  /// suffer binary floating-point drift.
   factory Money.fromMajor(
     num amount, {
     int scale = 2,
@@ -29,11 +36,10 @@ class Money implements Comparable<Money> {
       throw ArgumentError.value(amount, 'amount', 'Must be finite.');
     }
     _validateScaleAndCurrency(scale, currency);
-    final factor = math.pow(10, scale).toDouble();
-    final scaled = amount.toDouble() * factor;
-    final nudged = scaled + (amount >= 0 ? 1e-9 : -1e-9);
+    final ratio = _rationalFromNum(amount);
+    final numerator = ratio.numerator * BigInt.from(10).pow(scale);
     return Money.fromMinorUnits(
-      BigInt.from(nudged.round()),
+      _divideHalfAwayFromZero(numerator, ratio.denominator),
       scale: scale,
       currency: currency,
     );
@@ -116,21 +122,25 @@ class Money implements Comparable<Money> {
   }
 
   /// Multiplies this amount by [factor] and rounds half-away-from-zero.
+  ///
+  /// [factor] is converted to an exact rational from its shortest decimal
+  /// representation (`0.15` becomes `3/20`), and the product is rounded with
+  /// integer arithmetic, so large amounts and repeating decimals never lose
+  /// precision to `double`.
   Money multiply(num factor) {
     if (!factor.isFinite) {
       throw ArgumentError.value(factor, 'factor', 'Must be finite.');
     }
-    final product = minorUnits.toDouble() * factor.toDouble();
-    final nudged = product + (product >= 0 ? 1e-9 : -1e-9);
+    final ratio = _rationalFromNum(factor);
     return Money.fromMinorUnits(
-      BigInt.from(nudged.round()),
+      _divideHalfAwayFromZero(minorUnits * ratio.numerator, ratio.denominator),
       scale: scale,
       currency: currency,
     );
   }
 
   /// Returns `this + tax` for [taxRate] (for example `0.15` for 15% VAT).
-  Money addTax(double taxRate) {
+  Money addTax(num taxRate) {
     if (!taxRate.isFinite || taxRate < 0) {
       throw ArgumentError.value(
         taxRate,
@@ -142,10 +152,10 @@ class Money implements Comparable<Money> {
   }
 
   /// Extracts the tax amount from a tax-inclusive gross amount at [taxRate].
-  Money extractTax(double taxRate) => this - netFromGrossTax(taxRate);
+  Money extractTax(num taxRate) => this - netFromGrossTax(taxRate);
 
   /// Extracts the pre-tax net amount from a tax-inclusive gross amount.
-  Money netFromGrossTax(double taxRate) {
+  Money netFromGrossTax(num taxRate) {
     if (!taxRate.isFinite || taxRate <= -1) {
       throw ArgumentError.value(
         taxRate,
@@ -153,7 +163,14 @@ class Money implements Comparable<Money> {
         'Tax rate must be finite and > -1.',
       );
     }
-    return multiply(1 / (1 + taxRate));
+    // Exact `1 / (1 + rate)` as a rational: no `1 / (1 + 0.15)` rounding.
+    final rate = _rationalFromNum(taxRate);
+    final denominator = rate.denominator + rate.numerator;
+    return Money.fromMinorUnits(
+      _divideHalfAwayFromZero(minorUnits * rate.denominator, denominator),
+      scale: scale,
+      currency: currency,
+    );
   }
 
   /// Splits this amount into [parts] equal shares, distributing any remainder
@@ -167,37 +184,64 @@ class Money implements Comparable<Money> {
 
   /// Allocates this amount across [weights] using largest-remainder rounding
   /// so the allocated shares always sum exactly to [minorUnits].
+  ///
+  /// All arithmetic is exact integer arithmetic on a common denominator
+  /// derived from the decimal representation of each weight, so large amounts
+  /// and fractional weights (`0.1`, `0.25`, …) are apportioned without any
+  /// `double` precision loss. Remainder ties are resolved in favour of the
+  /// lower index, making the result deterministic.
   List<Money> allocate(List<num> weights) {
     if (weights.isEmpty) {
       throw ArgumentError.value(weights, 'weights', 'Must not be empty.');
     }
-    var totalWeight = 0.0;
+    // Convert every weight to an exact integer over a common denominator.
+    final rationals = <_Rational>[];
+    var commonDenominator = BigInt.one;
     for (final w in weights) {
       if (!w.isFinite || w < 0) {
         throw ArgumentError('All weights must be finite and non-negative.');
       }
-      totalWeight += w.toDouble();
+      final r = _rationalFromNum(w);
+      rationals.add(r);
+      final gcd = commonDenominator.gcd(r.denominator);
+      commonDenominator = (commonDenominator ~/ gcd) * r.denominator;
     }
-    if (totalWeight <= 0) {
+    final scaledWeights = [
+      for (final r in rationals)
+        r.numerator * (commonDenominator ~/ r.denominator),
+    ];
+    var totalWeight = BigInt.zero;
+    for (final w in scaledWeights) {
+      totalWeight += w;
+    }
+    if (totalWeight <= BigInt.zero) {
       throw ArgumentError('Sum of weights must be > 0.');
     }
 
     final negative = minorUnits.isNegative;
     final absTotal = minorUnits.abs();
     final shares = List<BigInt>.filled(weights.length, BigInt.zero);
-    final remainders = <({int index, double rem})>[];
+    final remainders = <({int index, BigInt remainder})>[];
     var allocated = BigInt.zero;
 
     for (var i = 0; i < weights.length; i++) {
-      final exact = absTotal.toDouble() * (weights[i].toDouble() / totalWeight);
-      final floored = BigInt.from(exact.floor());
+      // Exact share = absTotal * w_i / totalWeight; floor and keep the exact
+      // remainder numerator (same denominator for every share).
+      final numerator = absTotal * scaledWeights[i];
+      final floored = numerator ~/ totalWeight;
       shares[i] = floored;
       allocated += floored;
-      remainders.add((index: i, rem: exact - floored.toDouble()));
+      remainders.add((index: i, remainder: numerator % totalWeight));
     }
 
+    // Largest-remainder apportionment: leftover minor units go to the shares
+    // with the biggest fractional part, ties broken by lower index.
     final leftover = (absTotal - allocated).toInt();
-    remainders.sort((a, b) => b.rem.compareTo(a.rem));
+    remainders.sort((a, b) {
+      final byRemainder = b.remainder.compareTo(a.remainder);
+      if (byRemainder != 0) return byRemainder;
+      return a.index.compareTo(b.index);
+    });
     for (var i = 0; i < leftover; i++) {
       final target = remainders[i % remainders.length].index;
       shares[target] += BigInt.one;
@@ -244,6 +288,57 @@ class Money implements Comparable<Money> {
     }
   }
 
+  /// Converts any finite [num] into an exact rational using its shortest
+  /// decimal representation (`0.15` → `3/20`, `-1.25` → `-5/4`).
+  ///
+  /// For `int` values the conversion is trivially exact. For `double` values
+  /// `toString()` yields the shortest decimal string that round-trips to the
+  /// same double, which is the decimal the caller wrote — avoiding the binary
+  /// expansion of e.g. `0.1`.
+  static _Rational _rationalFromNum(num value) {
+    if (value is int) {
+      return _Rational(BigInt.from(value), BigInt.one);
+    }
+    var text = value.toString();
+    // Normalise scientific notation (for example `1.5e-7`) into plain digits.
+    final expIndex = text.indexOf(RegExp('[eE]'));
+    var exponent = 0;
+    if (expIndex >= 0) {
+      exponent = int.parse(text.substring(expIndex + 1));
+      text = text.substring(0, expIndex);
+    }
+    final negative = text.startsWith('-');
+    if (negative) text = text.substring(1);
+    final dot = text.indexOf('.');
+    var digits = dot >= 0 ? text.replaceFirst('.', '') : text;
+    var fractionDigits = dot >= 0 ? text.length - dot - 1 : 0;
+    fractionDigits -= exponent;
+    if (fractionDigits < 0) {
+      digits = digits + '0' * -fractionDigits;
+      fractionDigits = 0;
+    }
+    var numerator = BigInt.parse(digits);
+    if (negative) numerator = -numerator;
+    final denominator = BigInt.from(10).pow(fractionDigits);
+    final gcd = numerator.abs().gcd(denominator);
+    return _Rational(numerator ~/ gcd, denominator ~/ gcd);
+  }
+
+  /// Divides [numerator] by [denominator] and rounds half-away-from-zero.
+  ///
+  /// [denominator] must be positive. Pure integer arithmetic — no `double`.
+  static BigInt _divideHalfAwayFromZero(BigInt numerator, BigInt denominator) {
+    final negative = numerator.isNegative;
+    final abs = numerator.abs();
+    final quotient = abs ~/ denominator;
+    final remainder = abs % denominator;
+    // Round up when the fractional part is >= 0.5 (2 * remainder >= denom).
+    final rounded = (remainder * BigInt.two >= denominator)
+        ? quotient + BigInt.one
+        : quotient;
+    return negative ? -rounded : rounded;
+  }
+
   @override
   int compareTo(Money other) {
     _checkCompatible(other);
@@ -264,4 +359,13 @@ class Money implements Comparable<Money> {
 
   @override
   String toString() => '${toDecimalString()} $currency';
+}
+
+/// Exact rational number (`numerator / denominator`, denominator > 0).
+@immutable
+class _Rational {
+  const _Rational(this.numerator, this.denominator);
+
+  final BigInt numerator;
+  final BigInt denominator;
 }
