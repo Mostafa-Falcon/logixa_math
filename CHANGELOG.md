@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.1
+
+- **`Money.zero` validates its arguments.** `Money.zero(scale: -1)` and
+  `Money.zero(currency: '')` now throw `ArgumentError` like `Money.fromMajor`
+  and `Money.parse`. Previously they reached the `const` constructor and
+  surfaced a bare `AssertionError` (debug only), so the failure mode differed
+  between factories and disappeared in release builds.
+- **`Money.fromMinorUnits` invariant documented.** The constructor stays
+  `const` (public API contract) and keeps its `assert` bounds; the doc comment
+  now states which validation applies in release builds.
+- Added 2 tests in `test/money_precision_test.dart`: invalid scale/currency
+  rejected on every factory path, and boundary scales `0` / `12` accepted.
+- Total suite: 134/134 passing, `dart analyze --fatal-infos` clean.
+
 ## 1.3.0
 
 - **Exact `Money` arithmetic — no `double` in the value path (P1-2).**

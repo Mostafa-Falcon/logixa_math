@@ -9,6 +9,11 @@ import 'package:meta/meta.dart';
 @immutable
 class Money implements Comparable<Money> {
   /// Creates a monetary amount from exact integer [minorUnits].
+  /// Validation: [scale] must be in `[0, 12]` and [currency] must not be
+  /// empty. The bounds are enforced by an `assert` here so the constructor can
+  /// stay `const` (the public API contract); every non-const factory path
+  /// ([Money.fromMajor], [Money.parse], [Money.zero]) additionally throws
+  /// [ArgumentError] in release builds.
   const Money.fromMinorUnits(
     this.minorUnits, {
     this.scale = 2,
@@ -16,8 +21,13 @@ class Money implements Comparable<Money> {
   }) : assert(scale >= 0 && scale <= 12, 'scale must be in [0, 12]');
 
   /// Creates a zero amount for [currency] and [scale].
-  factory Money.zero({int scale = 2, String currency = 'USD'}) =>
-      Money.fromMinorUnits(BigInt.zero, scale: scale, currency: currency);
+  ///
+  /// Throws [ArgumentError] when [scale] is outside `[0, 12]` or [currency]
+  /// is blank, matching every other non-const factory.
+  factory Money.zero({int scale = 2, String currency = 'USD'}) {
+    _validateScaleAndCurrency(scale, currency);
+    return Money.fromMinorUnits(BigInt.zero, scale: scale, currency: currency);
+  }
 
   /// Creates a monetary amount from a decimal [amount], rounding
   /// half-away-from-zero.

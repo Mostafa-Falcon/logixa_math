@@ -178,5 +178,25 @@ void main() {
       final m = Money.parse('12.34');
       expect(m.toDouble(), closeTo(12.34, 1e-12));
     });
+
+    test('money factories reject invalid scale and currency', () {
+      // Every factory path enforces the same invariant; none of them can
+      // produce a Money with a negative scale or an empty currency.
+      expect(() => Money.fromMajor(1.0, scale: -1), throwsArgumentError);
+      expect(() => Money.fromMajor(1.0, scale: 13), throwsArgumentError);
+      expect(() => Money.parse('1.00', scale: 13), throwsArgumentError);
+      expect(() => Money.zero(scale: -1), throwsArgumentError);
+      expect(() => Money.fromMajor(1.0, currency: '   '), throwsArgumentError);
+      expect(() => Money.parse('1.00', currency: ''), throwsArgumentError);
+      expect(() => Money.zero(currency: '  '), throwsArgumentError);
+    });
+
+    test('money factories accept boundary scales 0 and 12', () {
+      expect(Money.fromMajor(12, scale: 0).toDecimalString(), '12');
+      expect(
+        Money.parse('1.234567890123', scale: 12).minorUnits,
+        BigInt.parse('1234567890123'),
+      );
+    });
   });
 }
