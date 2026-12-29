@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.2.2
+
+- **Isolate-friendly async helpers (`LxMathAsync`).** `matrixMultiply`,
+  `matrixSolve` and `fft` now have `Future`-based counterparts that run the
+  work on a background isolate once the problem passes a size threshold
+  (`kLxMathIsolateMinMatrixSize`, `kLxMathIsolateMinFftLength`) and inline
+  below it. Results match the synchronous APIs exactly — including `null`
+  for a singular system — and telemetry events carry the real elapsed time.
+  A generic `lxCompute` is exposed for custom top-level computations.
+- **Documented the `Money` rounding policy.** README now states, per
+  operation, that `Money` is fixed-point `BigInt` minor units, that
+  `fromMajor` / `parse` / `multiply` / tax helpers round
+  half-away-from-zero, that `allocate` / `split` use largest-remainder
+  apportionment, and which invalid rates/weights are rejected.
+- **README snippet coverage extended.** `readme_examples_test.dart` now also
+  compiles and runs the Money and async examples, so the new documentation
+  cannot drift from the public API.
+- Total suite: 122/122 passing, `dart analyze` clean.
+
+## 1.2.1
+
+- **README correctness pass.** Documented that `Matrix.solve` returns `null`
+  for a singular matrix instead of implying a non-null result, and unified
+  the author attribution to `Eng. Mostafa Mousa (Abu Raheem)` across the
+  whole Logixa ecosystem.
+- **Added the standard Logixa badge header, ecosystem table, License and
+  Credits footer**, matching the other packages in the ecosystem.
+- **Added `test/readme_examples_test.dart`.** Every Dart snippet in the
+  README is now compiled and executed by the test suite, so the
+  documentation cannot drift from the public API again.
+- Total suite: 109/109 passing, `dart analyze` clean.
+
+
 ## [1.2.0] - 2026-12-30
 
 ### Added

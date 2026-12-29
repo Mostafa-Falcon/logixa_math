@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:logixa_math/src/core/math_event.dart';
+import 'package:logixa_math/src/core/math_trace.dart';
 import 'package:logixa_math/src/linalg/vector.dart';
 import 'package:meta/meta.dart';
 
@@ -157,19 +159,28 @@ class Matrix {
         '(${rows}x$cols) * (${other.rows}x${other.cols}).',
       );
     }
-    return Matrix.fromRows([
-      for (var r = 0; r < rows; r++)
-        [
-          for (var c = 0; c < other.cols; c++)
-            () {
-              var sum = 0.0;
-              for (var k = 0; k < cols; k++) {
-                sum += _data[r][k] * other._data[k][c];
-              }
-              return sum;
-            }(),
-        ],
-    ]);
+    return lxTrace(
+      'LxMath.matrixMultiply',
+      () => lxMeasureMath(
+        LxMathOperation.matrixMultiply,
+        'LxMath.matrixMultiply',
+        () => Matrix.fromRows([
+          for (var r = 0; r < rows; r++)
+            [
+              for (var c = 0; c < other.cols; c++)
+                () {
+                  var sum = 0.0;
+                  for (var k = 0; k < cols; k++) {
+                    sum += _data[r][k] * other._data[k][c];
+                  }
+                  return sum;
+                }(),
+            ],
+        ]),
+        context: <String, Object?>{'dims': '${rows}x$cols*${other.cols}'},
+      ),
+      args: <String, Object?>{'dims': '${rows}x$cols*${other.cols}'},
+    );
   }
 
   /// Matrix-vector product `A * v`.
@@ -298,6 +309,19 @@ class Matrix {
         'Vector length (${b.dimension}) must match rows ($rows).',
       );
     }
+    return lxTrace(
+      'LxMath.matrixSolve',
+      () => lxMeasureMath(
+        LxMathOperation.matrixSolve,
+        'LxMath.matrixSolve',
+        () => _solveBody(b),
+        context: <String, Object?>{'n': rows},
+      ),
+      args: <String, Object?>{'n': rows},
+    );
+  }
+
+  Vector? _solveBody(Vector b) {
     final n = rows;
     final aug = [
       for (var i = 0; i < n; i++) [..._data[i], b[i]],

@@ -1,8 +1,15 @@
 # logixa_math
 
+<!-- LOGIXA:BADGES -->
+[![pub.dev](https://img.shields.io/pub/v/logixa_math.svg)](https://pub.dev/packages/logixa_math)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Dart](https://img.shields.io/badge/Dart-%5E3.13.0-0175C2?logo=dart)](https://dart.dev)
+[![Logixa Digital Systems](https://img.shields.io/badge/Logixa-Digital%20Systems-111827?logo=github)](https://logixa-ds.vercel.app/)
+<!-- /LOGIXA:BADGES -->
+
 A comprehensive, production-grade mathematical, statistical, financial, ERP, geodesic, and algorithmic library for **Dart and Flutter**.
 
-Built and maintained by **Engineer Mustafa Moussa (Abu Rahim)** — **[logixa digital systems](https://logixa-ds.vercel.app/)**.
+Built and maintained by **Eng. Mostafa Mousa (Abu Raheem)** — **[Logixa Digital Systems](https://logixa-ds.vercel.app/)**.
 
 Designed with strict static analysis (`very_good_analysis`), full Dartdoc coverage, zero unnecessary dependencies, numerical stability, and practical real-world defaults for ERP systems, HR/payroll engines, logistics & location-aware apps, and scientific computation.
 
@@ -33,7 +40,7 @@ Designed with strict static analysis (`very_good_analysis`), full Dartdoc covera
 
 ```yaml
 dependencies:
-  logixa_math: ^1.2.0
+  logixa_math: ^1.2.2
 ```
 
 ```dart
@@ -52,7 +59,7 @@ final a = Matrix.fromRows([
   [5, 3],
 ]);
 final b = Vector([4, 11]);
-final x = a.solve(b); // Vector([1.0, 2.0])
+final x = a.solve(b); // Vector([1.0, 2.0]) — null when the matrix is singular
 
 final root = Numerical.newtonRaphson((v) => v * v - 2, (v) => 2 * v, 1.5);
 final area = Numerical.simpson((v) => v * v, 0, 3); // ≈ 9.0
@@ -116,20 +123,120 @@ const loan = Loan(
 final schedule = Finance.loanSchedule(loan);
 ```
 
+### Money rounding policy
+
+`Money` is a fixed-point amount backed by `BigInt` minor units (cents, fils,
+…), so addition and subtraction are exact and never accumulate IEEE-754 drift.
+Every operation that has to round follows one documented rule:
+
+| Operation | Rounding rule |
+| --- | --- |
+| `Money.fromMajor(amount)` | Half-away-from-zero to the currency's `scale` (for example `1.005` → `1.01`, `-1.005` → `-1.01`). |
+| `Money.parse('12.345')` | Half-away-from-zero, applied to the first dropped digit. |
+| `Money.multiply(factor)` | Half-away-from-zero. |
+| `Money.addTax(rate)` | `this + multiply(rate)` — half-away-from-zero on the tax part only. |
+| `Money.extractTax(rate)` / `netFromGrossTax(rate)` | Half-away-from-zero on the computed net part. |
+| `Money.allocate(weights)` / `split(parts)` | **Largest-remainder** (Hamilton) apportionment: each share is floored, then leftover minor units go to the shares with the largest remainders, so the shares always sum exactly to the original amount. |
+
+Invalid rates are rejected up front: `addTax` requires a finite rate `>= 0`,
+`netFromGrossTax` / `extractTax` require a finite rate `> -1`, and
+`allocate` requires finite, non-negative weights with a positive sum. All of
+these throw `ArgumentError` rather than returning a silently wrong amount.
+
+```dart
+final price = Money.fromMajor(10.005);            // 10.01 USD
+final vat = price.addTax(0.15);                   // 11.51 USD
+final parts = Money.fromMajor(100).allocate([1, 1, 1]); // 33.34, 33.33, 33.33
+```
+
+### Running heavy computations off the UI isolate
+
+`LxMathAsync` mirrors the three heaviest operations with `Future`-based
+equivalents that hop to a background isolate once the problem is large enough.
+Small inputs run inline (the isolate hop would cost more than the work), and
+the results are identical to the synchronous `a * b`, `a.solve(b)` and
+`Numeric.fft(signal)` calls. For any other heavy custom computation, use
+`lxCompute(computation, message)` with a top-level or static function.
+
+```dart
+final product = await LxMathAsync.matrixMultiply(a, b);
+final solution = await LxMathAsync.matrixSolve(a, b); // null when singular
+final (re, im) = await LxMathAsync.fft(signal);
+```
+
+
+### Telemetry for heavy operations
+
+`Matrix * Matrix`, `Matrix.solve` and `Numeric.fft` emit an `LxMathEvent`
+through the opt-in `LxMathTelemetry.onEvent` hook. It is `null` by default:
+when no sink is installed, no event is allocated and the calculation pays
+nothing. The library never imports `logixa_logger` — forward the event from
+your app:
+
+```dart
+import 'package:logixa_logger/logixa_logger.dart';
+import 'package:logixa_math/logixa_math.dart';
+
+void installMathTelemetry(LogixaLogger log) {
+  final telemetry = LxTelemetryBridge(log);
+  LxMathTelemetry.onEvent = (event) {
+    telemetry.emit(
+      event.name,
+      level: event.error != null ? LogLevel.error : LogLevel.info,
+      context: event.toStructuredMap(),
+      error: event.error,
+    );
+  };
+}
+```
+
+> `installMathTelemetry` takes a `LogixaLogger` (for example
+> `pipeline.module('math')`); `logixa_logger` stays a host-app dependency, not
+> a dependency of this package.
+
+Each event carries `operation`, `name` (for example `LxMath.matrixMultiply`),
+`elapsedUs` and a `context` map (`dims`, `n`, `signalLength`). With
+`logixa_ecosystem`, `LxMathTelemetryAdapter` raises operations slower than
+16 ms to `warn` and failures to `error`. See the
+[ecosystem guide](https://github.com/Mostafa-Falcon/logixa_ecosystem#readme).
+
 ---
 
-## Like it? Get in touch
+<!-- LOGIXA:ECOSYSTEM -->
+## Part of the Logixa ecosystem
 
-If `logixa_math` helps your project, please give the package a **like on pub.dev** — it supports the team and helps other developers find it.
+Every Logixa package is **standalone by default** — adopt only what you
+need. They are also designed to compose: no package depends on another,
+so you can mix and match freely without version lock-in.
 
-- **Like on pub.dev**: [pub.dev/packages/logixa_math](https://pub.dev/packages/logixa_math)
-- **Comments, issues or ideas**: [github.com/Mostafa-Falcon/logixa_math/issues](https://github.com/Mostafa-Falcon/logixa_math/issues)
-- **Contact the team**: [logixa-ds.vercel.app](https://logixa-ds.vercel.app/)
+| Package | Use it for |
+| :--- | :--- |
+| [`logixa_db_sync`](https://pub.dev/packages/logixa_db_sync) | Offline-first SQLite to Supabase sync |
+| [`logixa_state`](https://pub.dev/packages/logixa_state) | Signals, BLoC, commands and Arabic i18n |
+| [`logixa_logger`](https://pub.dev/packages/logixa_logger) | Structured, privacy-redacting telemetry |
+| [`logixa_design_system`](https://pub.dev/packages/logixa_design_system) | UI kit, theming and ERP widgets |
 
-Feedback is always welcome — report a bug, request a feature, or tell us how you use the package.
+Integrations are opt-in and live in the host app, not in the libraries:
+bridge `logixa_state` to `logixa_logger` through `LxStateEngine.observer`,
+and feed `logixa_db_sync` (`SyncTelemetry.onEvent` / `SyncConfig.logger`)
+and `logixa_math` (`LxMathTelemetry.onEvent`) into `logixa_logger` with
+`LxTelemetryBridge`. See the [ecosystem guide](https://github.com/Mostafa-Falcon/logixa_ecosystem#readme)
+for end-to-end wiring, including the `LogPipeline.minLevel` gotcha that
+silently drops `debug` records.
 
-## License
+<!-- /LOGIXA:ECOSYSTEM -->
+<!-- LOGIXA:FOOTER -->
+## License & changelog
 
-MIT — see the [LICENSE](LICENSE) file.
+MIT — see the [LICENSE](LICENSE) file and the [CHANGELOG](CHANGELOG.md) for release history.
 
-Developed and maintained by **Engineer Mustafa Moussa (Abu Rahim)** — **[logixa digital systems](https://logixa-ds.vercel.app/)**
+## Credits
+
+Developed by **Logixa Digital Systems** — Lead Architect:
+Eng. Mostafa Mousa (أبو رحيم / Abu Raheem).
+
+- **Official showcase**: [logixa-ds.vercel.app](https://logixa-ds.vercel.app/)
+- **pub.dev**: [pub.dev/packages/logixa_math](https://pub.dev/packages/logixa_math)
+- **Source**: [github.com/Mostafa-Falcon/logixa_math](https://github.com/Mostafa-Falcon/logixa_math)
+
+<!-- /LOGIXA:FOOTER -->

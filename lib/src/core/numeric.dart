@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:logixa_math/src/core/math_event.dart';
+import 'package:logixa_math/src/core/math_trace.dart';
+
 /// Small dense algorithms that every numeric application ends up writing
 /// by hand: prime sieves, k-means, k-nearest neighbours, and an FFT.
 ///
@@ -233,10 +236,22 @@ class Numeric {
     while (n < signal.length) {
       n <<= 1;
     }
-    final re = Float64List(n)..setRange(0, signal.length, signal);
-    final im = Float64List(n);
-    fftInPlace(re, im);
-    return (re, im);
+    return lxTrace('LxMath.fft', () {
+      return lxMeasureMathWithResult(
+        LxMathOperation.fft,
+        'LxMath.fft',
+        () {
+          final re = Float64List(n)..setRange(0, signal.length, signal);
+          final im = Float64List(n);
+          fftInPlace(re, im);
+          return (re, im);
+        },
+        context: <String, Object?>{'n': n},
+        onResult: (_, context) {
+          context['signalLength'] = signal.length;
+        },
+      );
+    }, args: <String, Object?>{'n': n});
   }
 
   /// Magnitude spectrum `sqrt(re² + im²)` of an FFT result.

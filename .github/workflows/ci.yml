@@ -30,6 +30,8 @@ jobs:
         run: dart analyze --fatal-infos
       - name: Run tests
         run: dart test
+      - name: Check public API snapshot
+        run: python3 scripts/check_api_snapshot.py
       - name: Generate docs check
         run: dart doc --dry-run
       - name: Validate pub archive

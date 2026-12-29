@@ -15,6 +15,8 @@ export 'src/algorithms/search.dart';
 export 'src/algorithms/sort.dart';
 export 'src/algorithms/strings.dart';
 export 'src/core/complex.dart';
+export 'src/core/math_async.dart';
+export 'src/core/math_event.dart';
 export 'src/core/numbers.dart';
 export 'src/core/numeric.dart';
 export 'src/erp/inventory.dart';
