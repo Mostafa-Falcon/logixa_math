@@ -40,7 +40,7 @@ Designed with strict static analysis (`very_good_analysis`), full Dartdoc covera
 
 ```yaml
 dependencies:
-  logixa_math: ^1.3.0
+  logixa_math: ^1.3.1
 ```
 
 ```dart
