@@ -140,6 +140,25 @@ void main() {
       expect(closeRoots.roots[0], closeTo(0.10, 1e-4));
       expect(closeRoots.roots[1], closeTo(0.11, 1e-4));
 
+      // Scaling all cash flows must not change the tangent root detection:
+      // the residual threshold is relative to the sum of absolute flows.
+      final scaledTangent = Finance.xirrWithDiagnostics(const [
+        -100000,
+        220000,
+        -121000,
+      ], dates);
+      expect(scaledTangent.hasRoot, isTrue);
+      expect(scaledTangent.roots.first, closeTo(0.10, 1e-3));
+
+      // The 2.0 grid endpoint is explicit and contiguous with the tail.
+      final exactTwo = Finance.xirrWithDiagnostics(const [
+        -100,
+        600,
+        -900,
+      ], dates);
+      expect(exactTwo.hasRoot, isTrue);
+      expect(exactTwo.roots.any((r) => (r - 2.0).abs() < 1e-4), isTrue);
+
       // Tangent double root (NPV touches 0 at r = 0.10 without crossing 0).
       final tangentRoot = Finance.xirrWithDiagnostics(const [
         -100,

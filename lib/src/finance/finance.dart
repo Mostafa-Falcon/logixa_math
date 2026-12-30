@@ -279,10 +279,14 @@ class Finance {
     return (lo + hi) / 2;
   }
 
-  /// Discovers all real XIRR roots across `(-0.9999, 1000]` for schedules with
+  /// Discovers real XIRR roots across `(-0.9999, 1000]` for schedules with
   /// multiple sign changes (such as `[-100, 230, -132]`).
   ///
-  /// Roots are deduplicated within `1e-7` and returned in ascending order.
+  /// This is a numerical grid search: roots that fall inside the sampled
+  /// intervals are detected, but the method is not a mathematical guarantee
+  /// to discover every possible root for arbitrary schedules.
+  ///
+  /// Roots are deduplicated within `1e-6` and returned in ascending order.
   static List<double> xirrAll(List<double> cashFlows, List<DateTime> dates) =>
       xirrWithDiagnostics(cashFlows, dates).roots;
 
@@ -340,9 +344,9 @@ class Finance {
       -0.995,
       -0.99,
       -0.98,
-      for (var r = -0.95; r < -0.50; r += 0.01) r,
-      for (var r = -0.50; r <= 0.50 + 1e-9; r += 0.002) r,
-      for (var r = 0.51; r <= 2.0 + 1e-9; r += 0.02) r,
+      for (var i = 0; i <= 45; i++) -0.95 + i * 0.01,
+      for (var i = 0; i <= 500; i++) -0.50 + i * 0.002,
+      for (var i = 0; i <= 75; i++) 0.51 + i * 0.02,
       3,
       5,
       10,
@@ -352,6 +356,15 @@ class Finance {
       250,
       1000,
     ];
+    // Keep the endpoint explicit even if a future edit changes the loop count.
+    if (!grid.contains(2)) {
+      final insertAt = grid.indexWhere((rate) => rate > 2);
+      grid.insert(insertAt == -1 ? grid.length : insertAt, 2);
+    }
+    final absoluteFlowSum = flows.fold<double>(
+      0,
+      (sum, value) => sum + value.abs(),
+    );
 
     final roots = <double>[];
     var totalIterations = 0;
@@ -433,7 +446,10 @@ class Finance {
           }
           final bestRate = (gLo + gHi) / 2;
           final bestVal = xnpv(flows, sortedDates, bestRate);
-          if (bestVal.isFinite && bestVal.abs() < 1e-6) {
+          final residual = absoluteFlowSum == 0
+              ? double.infinity
+              : bestVal.abs() / absoluteFlowSum;
+          if (bestVal.isFinite && residual < 1e-10) {
             addRoot(bestRate);
           }
         }
