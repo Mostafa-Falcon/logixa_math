@@ -105,6 +105,30 @@ void main() {
       expect(npv.abs(), lessThan(1e-6));
     });
 
+    test('Finance.xirrAll & xirrWithDiagnostics detect multi-root schedules '
+        'and non-convergent inputs', () {
+      final dates = <DateTime>[
+        DateTime.utc(2026),
+        DateTime.utc(2026).add(const Duration(days: 365)),
+        DateTime.utc(2026).add(const Duration(days: 730)),
+      ];
+      const doubleRootFlows = <double>[-100, 230, -132];
+      final diag = Finance.xirrWithDiagnostics(doubleRootFlows, dates);
+      expect(diag.hasRoot, isTrue);
+      expect(diag.hasMultipleRoots, isTrue);
+      expect(diag.roots, hasLength(2));
+      expect(diag.roots[0], closeTo(0.10, 1e-6));
+      expect(diag.roots[1], closeTo(0.20, 1e-6));
+      expect(diag.iterations, greaterThan(0));
+
+      final sameSign = Finance.xirrWithDiagnostics(const [
+        100,
+        200,
+      ], dates.take(2).toList());
+      expect(sameSign.hasRoot, isFalse);
+      expect(sameSign.failureReason, isNotNull);
+    });
+
     test('Money minor-unit allocation conserves total across prime splits', () {
       for (final cents in <int>[1, 2, 10, 99, 100, 10007, 99999999]) {
         final money = Money.fromMinorUnits(BigInt.from(cents));

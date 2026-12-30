@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0
+
+- **Multi-root XIRR & Diagnostics (`Finance.xirrAll`,
+  `Finance.xirrWithDiagnostics`, `LxXirrResult`):** Schedules with multiple sign
+  changes can have multiple internal rates of return. Callers can now inspect
+  all bracketed roots cleanly alongside iteration counts and explicit failure
+  reasons rather than assuming uniqueness.
+
 ## 1.4.1
 
 - **`Money.parse` no longer allocates a `RegExp` per call.** The decimal

@@ -279,6 +279,149 @@ class Finance {
     return (lo + hi) / 2;
   }
 
+  /// Discovers all real XIRR roots across `(-0.9999, 1000]` for schedules with
+  /// multiple sign changes (such as `[-100, 230, -132]`).
+  ///
+  /// Roots are deduplicated within `1e-7` and returned in ascending order.
+  static List<double> xirrAll(List<double> cashFlows, List<DateTime> dates) =>
+      xirrWithDiagnostics(cashFlows, dates).roots;
+
+  /// Computes XIRR together with full multi-root and solver diagnostics.
+  ///
+  /// Returns every bracketed root in [LxXirrResult.roots] so callers can
+  /// detect non-unique IRR schedules instead of silently assuming uniqueness.
+  static LxXirrResult xirrWithDiagnostics(
+    List<double> cashFlows,
+    List<DateTime> dates,
+  ) {
+    if (cashFlows.length < 2 || cashFlows.length != dates.length) {
+      return const LxXirrResult(
+        roots: <double>[],
+        iterations: 0,
+        failureReason: 'Mismatched or insufficient cash flow entries.',
+      );
+    }
+    if (cashFlows.any((c) => !c.isFinite)) {
+      return const LxXirrResult(
+        roots: <double>[],
+        iterations: 0,
+        failureReason: 'Cash flows must be finite numbers.',
+      );
+    }
+    final hasPositive = cashFlows.any((c) => c > 0);
+    final hasNegative = cashFlows.any((c) => c < 0);
+    if (!hasPositive || !hasNegative) {
+      return const LxXirrResult(
+        roots: <double>[],
+        iterations: 0,
+        failureReason:
+            'Cash flows must contain both positive and negative values.',
+      );
+    }
+
+    final indices = List<int>.generate(dates.length, (i) => i)
+      ..sort((a, b) => dates[a].compareTo(dates[b]));
+    final sortedFlows = [for (final i in indices) cashFlows[i]];
+    final sortedDates = [for (final i in indices) dates[i]];
+    final flip = sortedFlows.first > 0 ? -1.0 : 1.0;
+    final flows = [for (final c in sortedFlows) c * flip];
+
+    const grid = <double>[
+      -0.9999,
+      -0.999,
+      -0.99,
+      -0.95,
+      -0.9,
+      -0.8,
+      -0.7,
+      -0.6,
+      -0.5,
+      -0.4,
+      -0.3,
+      -0.2,
+      -0.1,
+      -0.05,
+      -0.01,
+      0,
+      0.01,
+      0.05,
+      0.08,
+      0.12,
+      0.16,
+      0.22,
+      0.3,
+      0.4,
+      0.5,
+      0.75,
+      1,
+      1.5,
+      2,
+      3,
+      5,
+      10,
+      100,
+      1000,
+    ];
+
+    final roots = <double>[];
+    var totalIterations = 0;
+
+    void addRoot(double candidate) {
+      if (!candidate.isFinite) return;
+      for (final existing in roots) {
+        if ((existing - candidate).abs() < 1e-7) return;
+      }
+      roots.add(candidate);
+    }
+
+    var lo = grid.first;
+    var flo = xnpv(flows, sortedDates, lo);
+
+    for (var i = 1; i < grid.length; i++) {
+      final hi = grid[i];
+      final fhi = xnpv(flows, sortedDates, hi);
+      if (!flo.isFinite || !fhi.isFinite) {
+        lo = hi;
+        flo = fhi;
+        continue;
+      }
+      if (flo.abs() < 1e-12) addRoot(lo);
+      if (fhi.abs() < 1e-12) addRoot(hi);
+      if (flo.sign != fhi.sign) {
+        var bLo = lo;
+        var bHi = hi;
+        var bFlo = flo;
+        for (var iter = 0; iter < 120; iter++) {
+          totalIterations++;
+          final mid = bLo + (bHi - bLo) / 2;
+          final fmid = xnpv(flows, sortedDates, mid);
+          if (!fmid.isFinite) break;
+          if (fmid.abs() < 1e-11 || (bHi - bLo) / 2 < 1e-12) {
+            addRoot(mid);
+            break;
+          }
+          if (bFlo * fmid <= 0) {
+            bHi = mid;
+          } else {
+            bLo = mid;
+            bFlo = fmid;
+          }
+        }
+      }
+      lo = hi;
+      flo = fhi;
+    }
+
+    roots.sort();
+    return LxXirrResult(
+      roots: List<double>.unmodifiable(roots),
+      iterations: totalIterations,
+      failureReason: roots.isEmpty
+          ? 'No root bracketed across search grid.'
+          : null,
+    );
+  }
+
   /// Profitability index: `PV(future cash flows) / |initial investment|`.
   ///
   /// Expects `cashFlows[0]` to be the negative initial outlay. Returns `0` if invalid.
@@ -623,4 +766,32 @@ class Loan {
     periodicRate,
     periods,
   );
+}
+
+/// Diagnostic report returned by [Finance.xirrWithDiagnostics].
+class LxXirrResult {
+  /// Creates an immutable XIRR solver diagnostic snapshot.
+  const LxXirrResult({
+    required this.roots,
+    required this.iterations,
+    this.failureReason,
+  });
+
+  /// All distinct roots discovered in ascending order.
+  final List<double> roots;
+
+  /// Total bisection iterations performed across bracketed intervals.
+  final int iterations;
+
+  /// Reason solving did not produce a root, when [roots] is empty.
+  final String? failureReason;
+
+  /// Whether at least one root converged.
+  bool get hasRoot => roots.isNotEmpty;
+
+  /// Whether multiple real roots exist for the cash flow schedule.
+  bool get hasMultipleRoots => roots.length > 1;
+
+  /// Lowest-magnitude / primary root, or `null` when [roots] is empty.
+  double? get primaryRate => roots.isEmpty ? null : roots.first;
 }

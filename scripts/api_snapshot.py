@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -30,20 +31,27 @@ BASELINE_NAME = "public_api.snapshot"
 def dart_executable() -> str:
     """Resolves the Dart SDK binary across platforms.
 
-    Honors `DART_SDK` / `FLUTTER_ROOT` when set, otherwise falls back to the
-    `dart` shim on PATH (which may be a batch file on Windows and therefore
-    not directly executable by `subprocess`).
+    Honors `DART_SDK` / `FLUTTER_ROOT` when set, then derives the Flutter SDK
+    root from the `dart` shim on PATH (on Windows `dart` is `flutter/bin/
+    dart.bat`, whose real SDK lives in `cache/dart-sdk`), and finally falls
+    back to the `dart` shim itself (which `subprocess` cannot execute on
+    Windows because it is a batch file).
     """
     candidates: list[Path] = []
+    exe = "dart.exe" if os.name == "nt" else "dart"
     sdk = os.environ.get("DART_SDK")
     if sdk:
-        candidates.append(Path(sdk) / "bin" / ("dart.exe" if os.name == "nt" else "dart"))
+        candidates.append(Path(sdk) / "bin" / exe)
     flutter_root = os.environ.get("FLUTTER_ROOT")
     if flutter_root:
-        candidates.append(
-            Path(flutter_root) / "bin" / "cache" / "dart-sdk" / "bin"
-            / ("dart.exe" if os.name == "nt" else "dart")
-        )
+        candidates.append(Path(flutter_root) / "bin" / "cache" / "dart-sdk" / "bin" / exe)
+    shim = shutil.which("dart")
+    if shim:
+        shim_dir = Path(shim).resolve().parent
+        # dart.bat lives in flutter/bin; the real SDK is flutter/bin/cache.
+        candidates.append(shim_dir / "cache" / "dart-sdk" / "bin" / exe)
+        candidates.append(shim_dir.parent / "cache" / "dart-sdk" / "bin" / exe)
+        candidates.append(shim_dir / exe)
     for candidate in candidates:
         if candidate.exists():
             return str(candidate)
