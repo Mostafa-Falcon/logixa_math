@@ -35,7 +35,64 @@ class Edge {
 }
 
 /// Graph traversal, shortest-path, spanning-tree, and topological algorithms.
+///
+/// Every algorithm validates that each edge endpoint lies in
+/// `[0, nodeCount)` and throws [ArgumentError] otherwise. Algorithms whose
+/// correctness depends on weight signs document and enforce those rules.
 class Graph {
+  /// Validates that every edge endpoint lies in `[0, nodeCount)`.
+  ///
+  /// Throws [ArgumentError] with the offending edge otherwise. Called by
+  /// every edge-based algorithm so invalid graphs fail fast with one
+  /// consistent error type instead of a deep [RangeError].
+  static void _checkEdges(List<Edge> edges, int nodeCount) {
+    for (final e in edges) {
+      if (e.from < 0 || e.from >= nodeCount) {
+        throw ArgumentError.value(
+          e.from,
+          'edge.from',
+          'Edge endpoint out of range [0, $nodeCount).',
+        );
+      }
+      if (e.to < 0 || e.to >= nodeCount) {
+        throw ArgumentError.value(
+          e.to,
+          'edge.to',
+          'Edge endpoint out of range [0, $nodeCount).',
+        );
+      }
+      if (!e.weight.isFinite) {
+        throw ArgumentError.value(
+          e.weight,
+          'edge.weight',
+          'Edge weight must be finite.',
+        );
+      }
+    }
+  }
+
+  /// Validates that every edge endpoint lies in `[0, nodeCount)`.
+  static void _checkAdjacency(Map<int, List<int>> adj, int nodeCount) {
+    for (final entry in adj.entries) {
+      if (entry.key < 0 || entry.key >= nodeCount) {
+        throw ArgumentError.value(
+          entry.key,
+          'adjacency key',
+          'Node index out of range [0, $nodeCount).',
+        );
+      }
+      for (final v in entry.value) {
+        if (v < 0 || v >= nodeCount) {
+          throw ArgumentError.value(
+            v,
+            'adjacency value',
+            'Neighbor index out of range [0, $nodeCount).',
+          );
+        }
+      }
+    }
+  }
+
   /// Breadth-first traversal from [start] over adjacency list [adj] (`O(V + E)`).
   static List<int> bfs(Map<int, List<int>> adj, int start) {
     final visited = <int>{start};
@@ -78,7 +135,10 @@ class Graph {
 
   /// Dijkstra's shortest path distances from [source] to all nodes `0..nodeCount-1`.
   ///
-  /// Throws [RangeError] if [source] is outside `[0, nodeCount)`.
+  /// Throws [RangeError] if [source] is outside `[0, nodeCount)` and
+  /// [ArgumentError] if an edge endpoint is out of range or an edge has a
+  /// negative weight (Dijkstra is not valid with negative weights — use
+  /// [bellmanFord] for those).
   static Map<int, double> dijkstra(
     List<Edge> edges,
     int source,
@@ -86,6 +146,16 @@ class Graph {
   ) {
     if (nodeCount <= 0) return const {};
     RangeError.checkValueInInterval(source, 0, nodeCount - 1, 'source');
+    _checkEdges(edges, nodeCount);
+    for (final e in edges) {
+      if (e.weight < 0) {
+        throw ArgumentError.value(
+          e.weight,
+          'edge.weight',
+          'Dijkstra requires non-negative weights; use bellmanFord.',
+        );
+      }
+    }
     final adj = <int, List<Edge>>{};
     for (final e in edges) {
       adj.putIfAbsent(e.from, () => <Edge>[]).add(e);
@@ -112,7 +182,8 @@ class Graph {
   /// Shortest path from [source] to [target] using Dijkstra's algorithm.
   ///
   /// Returns the ordered list of vertex IDs from [source] to [target], or an
-  /// empty list if [target] is unreachable.
+  /// empty list if [target] is unreachable. Throws [ArgumentError] for
+  /// out-of-range edge endpoints or negative edge weights.
   static List<int> dijkstraPath(
     List<Edge> edges,
     int source,
@@ -122,6 +193,16 @@ class Graph {
     if (nodeCount <= 0) return const [];
     RangeError.checkValueInInterval(source, 0, nodeCount - 1, 'source');
     RangeError.checkValueInInterval(target, 0, nodeCount - 1, 'target');
+    _checkEdges(edges, nodeCount);
+    for (final e in edges) {
+      if (e.weight < 0) {
+        throw ArgumentError.value(
+          e.weight,
+          'edge.weight',
+          'Dijkstra requires non-negative weights; use bellmanFord.',
+        );
+      }
+    }
     final adj = <int, List<Edge>>{};
     for (final e in edges) {
       adj.putIfAbsent(e.from, () => <Edge>[]).add(e);
@@ -164,6 +245,7 @@ class Graph {
   ) {
     if (nodeCount <= 0) return const {};
     RangeError.checkValueInInterval(source, 0, nodeCount - 1, 'source');
+    _checkEdges(edges, nodeCount);
     final dist = List<double>.filled(nodeCount, double.infinity);
     dist[source] = 0;
 
@@ -187,7 +269,10 @@ class Graph {
   }
 
   /// Floyd-Warshall all-pairs shortest path matrix (`nodeCount x nodeCount`).
+  ///
+  /// Throws [ArgumentError] if any edge endpoint is out of range.
   static List<List<double>> floydWarshall(List<Edge> edges, int nodeCount) {
+    _checkEdges(edges, nodeCount);
     final dist = List<List<double>>.generate(
       nodeCount,
       (i) => List<double>.generate(
@@ -217,8 +302,10 @@ class Graph {
   /// Prim's minimum spanning tree weight for an undirected graph.
   ///
   /// Returns total weight, or `null` if the graph is disconnected.
+  /// Throws [ArgumentError] if any edge endpoint is out of range.
   static double? prim(List<Edge> edges, int nodeCount) {
     if (nodeCount <= 0) return 0;
+    _checkEdges(edges, nodeCount);
     final adj = <int, List<Edge>>{};
     for (final e in edges) {
       adj.putIfAbsent(e.from, () => <Edge>[]).add(e);
@@ -244,8 +331,10 @@ class Graph {
   /// Kruskal's minimum spanning tree for an undirected graph.
   ///
   /// Returns the selected [Edge]s, or `null` if the graph is disconnected.
+  /// Throws [ArgumentError] if any edge endpoint is out of range.
   static List<Edge>? kruskal(List<Edge> edges, int nodeCount) {
     if (nodeCount <= 0) return const [];
+    _checkEdges(edges, nodeCount);
     final sorted = List<Edge>.of(edges)
       ..sort((a, b) => a.weight.compareTo(b.weight));
     final dsu = DisjointSet(nodeCount);
@@ -261,8 +350,10 @@ class Graph {
 
   /// Topological ordering of a directed acyclic graph (Kahn's algorithm).
   ///
-  /// Returns `null` if the graph contains a cycle.
+  /// Returns `null` if the graph contains a cycle. Throws [ArgumentError] if
+  /// any adjacency key or neighbor index is outside `[0, nodeCount)`.
   static List<int>? topologicalSort(Map<int, List<int>> adj, int nodeCount) {
+    _checkAdjacency(adj, nodeCount);
     final inDegree = List<int>.filled(nodeCount, 0);
     for (final neighbors in adj.values) {
       for (final v in neighbors) {
@@ -290,10 +381,14 @@ class Graph {
       topologicalSort(adj, nodeCount) == null;
 
   /// Finds connected components of an undirected graph with [nodeCount] vertices.
+  ///
+  /// Throws [ArgumentError] if any adjacency key or neighbor index is outside
+  /// `[0, nodeCount)`.
   static List<List<int>> connectedComponents(
     Map<int, List<int>> adj,
     int nodeCount,
   ) {
+    _checkAdjacency(adj, nodeCount);
     final visited = <int>{};
     final components = <List<int>>[];
     for (var i = 0; i < nodeCount; i++) {

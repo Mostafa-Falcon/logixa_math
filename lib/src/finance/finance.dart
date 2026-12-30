@@ -143,6 +143,14 @@ class Finance {
 
   /// Net present value of irregular [cashFlows] occurring at [dates] discounted
   /// at annual [rate] (`Actual/365`).
+  ///
+  /// Returns `0` when [cashFlows] is empty or does not match [dates] in
+  /// length. Returns `NaN` when [rate] is not finite or `<= -1`.
+  ///
+  /// Day fractions are computed from the full sub-day duration in
+  /// microseconds (`inMicroseconds / Duration.microsecondsPerDay`), not from
+  /// truncated whole hours, so cash flows that are minutes apart are
+  /// discounted accurately.
   static double xnpv(
     List<double> cashFlows,
     List<DateTime> dates,
@@ -153,7 +161,8 @@ class Finance {
     final t0 = dates.first;
     var total = 0.0;
     for (var i = 0; i < cashFlows.length; i++) {
-      final days = dates[i].difference(t0).inHours / (24.0 * 365.0);
+      final days =
+          dates[i].difference(t0).inMicroseconds / Duration.microsecondsPerDay;
       total += cashFlows[i] / pow(1 + rate, days);
     }
     return total;
@@ -162,24 +171,99 @@ class Finance {
   /// Internal Rate of Return for irregular cash flows (`XIRR`, `Actual/365`).
   ///
   /// Returns `null` if inputs are mismatched, lack both positive and negative
-  /// cash flows, or fail to converge.
+  /// cash flows, or no root can be bracketed. Dates do not need to be sorted:
+  /// the earliest date is used as the discounting origin so every time offset
+  /// is non-negative, and the result is independent of the input order.
+  ///
+  /// The search scans a grid of candidate rates from `-99.99%` up to `1000%`
+  /// and bisects the first interval whose endpoints straddle zero, so a
+  /// non-bracketing interval is never bisected (which would silently converge
+  /// to an endpoint instead of a root).
   static double? xirr(List<double> cashFlows, List<DateTime> dates) {
     if (cashFlows.length < 2 || cashFlows.length != dates.length) return null;
     final hasPositive = cashFlows.any((c) => c > 0);
     final hasNegative = cashFlows.any((c) => c < 0);
     if (!hasPositive || !hasNegative) return null;
 
-    var lo = -0.9999;
-    var hi = 1000.0;
-    var flo = xnpv(cashFlows, dates, lo);
-    final fhi = xnpv(cashFlows, dates, hi);
-    if (flo == 0) return lo;
-    if (fhi == 0) return hi;
-    if (flo.isNaN || fhi.isNaN || flo * fhi > 0) return null;
+    // Sort by date (keeping cash-flow pairing) so `xnpv` discounts from the
+    // earliest date instead of assuming the first element is the earliest.
+    final indices = List<int>.generate(dates.length, (i) => i)
+      ..sort((a, b) => dates[a].compareTo(dates[b]));
+    final sortedFlows = [for (final i in indices) cashFlows[i]];
+    final sortedDates = [for (final i in indices) dates[i]];
+
+    // Normalize so the earliest flow is negative. `xnpv` keeps the sign of the
+    // earliest cash flow, so this makes the function start negative just above
+    // -1 and guarantees the search below is direction-consistent.
+    final flip = sortedFlows.first > 0 ? -1.0 : 1.0;
+    final flows = [for (final c in sortedFlows) c * flip];
+
+    // Candidate rates covering the practical XIRR domain. The grid is dense
+    // near -1 (where discount factors blow up) and coarse in the high range.
+    const grid = <double>[
+      -0.9999,
+      -0.999,
+      -0.99,
+      -0.95,
+      -0.9,
+      -0.8,
+      -0.7,
+      -0.6,
+      -0.5,
+      -0.4,
+      -0.3,
+      -0.2,
+      -0.1,
+      -0.05,
+      0,
+      0.05,
+      0.1,
+      0.15,
+      0.2,
+      0.3,
+      0.4,
+      0.5,
+      0.75,
+      1,
+      1.5,
+      2,
+      3,
+      5,
+      10,
+      100,
+      1000,
+    ];
+
+    var lo = grid.first;
+    var hi = grid.first;
+    var flo = xnpv(flows, sortedDates, lo);
+
+    // Find the first adjacent pair of grid points whose values straddle zero
+    // (or hit it exactly). Skip pairs where either value is not finite.
+    var bracketed = false;
+    for (var i = 1; i < grid.length; i++) {
+      final next = grid[i];
+      final fnext = xnpv(flows, sortedDates, next);
+      if (!flo.isFinite || !fnext.isFinite) {
+        lo = next;
+        flo = fnext;
+        continue;
+      }
+      if (flo == 0) return lo;
+      if (fnext == 0) return next;
+      if (flo.sign != fnext.sign) {
+        hi = next;
+        bracketed = true;
+        break;
+      }
+      lo = next;
+      flo = fnext;
+    }
+    if (!bracketed) return null;
 
     for (var i = 0; i < 120; i++) {
-      final mid = (lo + hi) / 2;
-      final fmid = xnpv(cashFlows, dates, mid);
+      final mid = lo + (hi - lo) / 2;
+      final fmid = xnpv(flows, sortedDates, mid);
       if (fmid.abs() < 1e-11 || (hi - lo) / 2 < 1e-12) return mid;
       if (flo * fmid <= 0) {
         hi = mid;

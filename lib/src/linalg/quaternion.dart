@@ -17,9 +17,17 @@ class Quat {
   const Quat(this.x, this.y, this.z, this.w);
 
   /// Creates a quaternion from an axis and an angle in radians.
+  ///
+  /// Throws [ArgumentError] when any component is not finite, or when the
+  /// axis is the zero vector (which has no direction to rotate around).
   factory Quat.fromAxisAngle(double ax, double ay, double az, double angle) {
+    if (!ax.isFinite || !ay.isFinite || !az.isFinite || !angle.isFinite) {
+      throw ArgumentError('Quat.fromAxisAngle arguments must be finite.');
+    }
     final len = math.sqrt(ax * ax + ay * ay + az * az);
-    if (len == 0) return identity;
+    if (len == 0) {
+      throw ArgumentError('Rotation axis must be a non-zero vector.');
+    }
     final half = angle / 2;
     final s = math.sin(half) / len;
     return Quat(ax * s, ay * s, az * s, math.cos(half));
@@ -70,7 +78,9 @@ class Quat {
       final cx = uay * pz - uaz * py;
       final cy = uaz * px - uax * pz;
       final cz = uax * py - uay * px;
-      return Quat.fromAxisAngle(cx, cy, cz, math.pi);
+      // Normalize so the result is a unit quaternion (cos(π/2) is ~6e-17, not
+      // exactly 0, so the raw construction drifts slightly off the unit sphere).
+      return Quat.fromAxisAngle(cx, cy, cz, math.pi).normalized();
     }
     final cx = uay * ubz - uaz * uby;
     final cy = uaz * ubx - uax * ubz;
@@ -80,6 +90,8 @@ class Quat {
   }
 
   /// Spherical linear interpolation between two quaternions.
+  ///
+  /// If both quaternions are zero-length the result is [identity].
   factory Quat.slerp(Quat a, Quat b, double t) {
     var cosHalf = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
     var bx = b.x;

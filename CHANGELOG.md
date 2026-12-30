@@ -1,5 +1,72 @@
 # Changelog
 
+## 1.4.0
+
+Correctness and input-validation hardening pass addressing the 1.3.1 audit.
+
+### Fixed
+
+- **`Finance.xnpv` / `Finance.xirr` day fractions are no longer truncated.**
+  Day offsets were computed with `difference().inHours / (24 * 365)`, which
+  dropped sub-hour durations (a 30-minute gap became `0` years). Offsets are
+  now `inMicroseconds / Duration.microsecondsPerDay` (`Actual/365`), so
+  intraday cash flows discount accurately. `xnpv` also returns `NaN` for
+  non-finite or `<= -1` rates and `0` for mismatched lengths.
+- **`Finance.xirr` is order-independent and never bisects a non-bracketing
+  interval.** Dates are sorted while keeping each flow paired with its date,
+  and flows are sign-normalized so the earliest flow is negative. The solver
+  scans a candidate-rate grid and bisects only the first interval whose
+  endpoints straddle zero, returning `null` when no root can be bracketed.
+  Previously an unsorted input or an interval with equal-sign endpoints could
+  return a bogus rate.
+- **`Distributions.gammaPdf` no longer returns `NaN` at `x = 0`.**
+  `gammaPdf(0, 1, scale)` now returns `1 / scale` (shape `== 1`), `0` for
+  shape `> 1`, and `+Infinity` for shape `< 1`, matching the gamma density
+  limit. Non-finite `shape`/`scale` and non-finite `x` are handled explicitly.
+- **Distribution helpers validate their inputs.** `studentTPdf` requires a
+  finite `df`, `normalInvCdf` rejects non-finite `p`, `binomialPmf` returns
+  `0` for `NaN` `p`, and `exponentialPdf`/`exponentialCdf`/`uniformPdf`/
+  `uniformCdf` no longer leak `NaN`.
+- **Numerical solvers validate their options.** `bisection` throws
+  `ArgumentError` for non-finite bounds, `tolerance <= 0` or non-finite, and
+  `maxIterations < 1`, uses an overflow-safe midpoint, and returns `null` when
+  `f` evaluates to `NaN`. `newtonRaphson`/`secant` validate their initial
+  guesses and options and bail out on non-finite iterates. `derivative`/
+  `secondDerivative` reject `h <= 0` or non-finite. `piecewiseLinear` rejects
+  abscissae that are not strictly ascending.
+- **Graph algorithms validate edges and weights.** `dijkstra` and
+  `dijkstraPath` now throw `ArgumentError` on negative edge weights instead of
+  returning silently wrong distances (use `bellmanFord` for negative weights).
+  All graph entry points (`dijkstra`, `dijkstraPath`, `bellmanFord`,
+  `floydWarshall`, `prim`, `kruskal`, `topologicalSort`,
+  `connectedComponents`) reject out-of-range endpoints, non-finite weights and
+  out-of-range adjacency indices.
+- **ERP inventory validates inputs.** `weightedAverageCost` and
+  `weightedAverageCostTyped` reject non-finite or negative quantity/unit cost,
+  `abcClassification`/`abcClassificationTyped` require thresholds in `(0, 1]`
+  with `a < b`, `safetyStock` rejects negative or non-finite `zScore`/
+  `stdDev`, and `fillRate` rejects negative or non-finite demand/stockouts.
+- **Payroll validates inputs.** `progressiveTax`/`progressiveTaxTyped` reject
+  non-finite gross and brackets whose ceilings are not strictly ascending or
+  whose rate is outside `[0, 1]`; `overtime` rejects negative or non-finite
+  arguments.
+- **`Matrix.rank` validates its tolerance** (must be finite and non-negative).
+- **`Quat` edge cases.** `fromAxisAngle` throws on a zero axis or non-finite
+  arguments; `fromRotationBetween` returns a normalized quaternion for
+  antipodal vectors instead of one with a residual `w`; `slerp` documents that
+  a zero quaternion is treated as identity.
+
+### Added
+
+- **`Money.fromMinorUnitsChecked`** — a non-`const` factory that validates
+  `scale` and `currency` in every build mode (the `const Money.fromMinorUnits`
+  constructor keeps its `assert` bounds for API compatibility).
+
+### Tests
+
+- Added `test/hardening_1_4_test.dart` (31 regression tests) covering every
+  fix above. Total suite: 165/165 passing, `dart analyze --fatal-infos` clean.
+
 ## 1.3.1
 
 - **`Money.zero` validates its arguments.** `Money.zero(scale: -1)` and

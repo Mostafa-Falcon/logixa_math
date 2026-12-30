@@ -23,17 +23,34 @@ class Distributions {
 
   /// Student-t probability density function at [t] with [df] degrees of freedom.
   static double studentTPdf(double t, double df) {
-    if (df <= 0) throw ArgumentError.value(df, 'df', 'must be > 0');
+    if (!df.isFinite || df <= 0) {
+      throw ArgumentError.value(df, 'df', 'must be finite and > 0');
+    }
     final coefficient =
         exp(_logGamma((df + 1) / 2) - _logGamma(df / 2)) / sqrt(df * pi);
     return coefficient * pow(1 + (t * t) / df, -(df + 1) / 2);
   }
 
   /// Gamma probability density function at [x] for shape [shape] and [scale].
+  ///
+  /// Handles the `x == 0` boundary explicitly instead of evaluating
+  /// `(shape - 1) * log(0)`:
+  /// * `shape < 1` → `+Infinity` (density diverges at the origin),
+  /// * `shape == 1` → `1 / scale` (the exponential density at zero),
+  /// * `shape > 1` → `0`.
   static double gammaPdf(double x, double shape, double scale) {
-    if (shape <= 0) throw ArgumentError.value(shape, 'shape', 'must be > 0');
-    if (scale <= 0) throw ArgumentError.value(scale, 'scale', 'must be > 0');
+    if (shape <= 0 || !shape.isFinite) {
+      throw ArgumentError.value(shape, 'shape', 'must be finite and > 0');
+    }
+    if (scale <= 0 || !scale.isFinite) {
+      throw ArgumentError.value(scale, 'scale', 'must be finite and > 0');
+    }
     if (x < 0) return 0;
+    if (x == 0) {
+      if (shape < 1) return double.infinity;
+      if (shape == 1) return 1 / scale;
+      return 0;
+    }
     final k = shape;
     final theta = scale;
     final exponent =
@@ -95,10 +112,15 @@ class Distributions {
   /// Inverse standard normal CDF (probit function) using Acklam's approximation.
   ///
   /// Given probability [p] in `(0, 1)`, returns `z` such that `normalCdf(z) ≈ p`
-  /// (accurate to ~1.15e-9). Throws [ArgumentError] if `p < 0` or `p > 1`.
+  /// (accurate to ~1.15e-9). Throws [ArgumentError] if [p] is not finite or is
+  /// outside `[0, 1]`.
   static double normalInvCdf(double p) {
-    if (p < 0 || p > 1) {
-      throw ArgumentError.value(p, 'p', 'Probability must be in [0, 1].');
+    if (!p.isFinite || p < 0 || p > 1) {
+      throw ArgumentError.value(
+        p,
+        'p',
+        'Probability must be finite and in [0, 1].',
+      );
     }
     if (p == 0) return double.negativeInfinity;
     if (p == 1) return double.infinity;
@@ -180,8 +202,11 @@ class Distributions {
 
   /// Binomial PMF: `P(X = k)` with [n] trials and success probability [p]
   /// (computed in log-space to avoid overflow for large [n]).
+  ///
+  /// Returns `0` when [k] is outside `[0, n]` or [p] is outside `[0, 1]`
+  /// (including `NaN`).
   static double binomialPmf(int k, int n, double p) {
-    if (k < 0 || k > n || p < 0 || p > 1) return 0;
+    if (k < 0 || k > n || p.isNaN || p < 0 || p > 1) return 0;
     if (p == 0) return k == 0 ? 1.0 : 0.0;
     if (p == 1) return k == n ? 1.0 : 0.0;
     final logChoose =
@@ -201,26 +226,34 @@ class Distributions {
   }
 
   /// Exponential distribution PDF at [x] with rate parameter [lambda] > 0.
+  ///
+  /// Returns `0` for `x < 0` or non-positive [lambda]; returns `NaN` for a
+  /// `NaN` argument so non-finite input is never silently accepted.
   static double exponentialPdf(double x, double lambda) {
+    if (x.isNaN || lambda.isNaN) return double.nan;
     if (lambda <= 0 || x < 0) return 0;
     return lambda * exp(-lambda * x);
   }
 
   /// Exponential distribution CDF at [x] with rate parameter [lambda] > 0.
   static double exponentialCdf(double x, double lambda) {
+    if (x.isNaN || lambda.isNaN) return double.nan;
     if (lambda <= 0 || x < 0) return 0;
     return 1 - exp(-lambda * x);
   }
 
   /// Continuous uniform distribution PDF on `[a, b]`.
+  ///
+  /// Returns `0` when the interval is invalid (`b <= a`) or [x] lies outside
+  /// `[a, b]`.
   static double uniformPdf(double x, double a, double b) {
-    if (b <= a || x < a || x > b) return 0;
+    if (x.isNaN || a.isNaN || b.isNaN || b <= a || x < a || x > b) return 0;
     return 1 / (b - a);
   }
 
   /// Continuous uniform distribution CDF on `[a, b]`.
   static double uniformCdf(double x, double a, double b) {
-    if (b <= a) return 0;
+    if (x.isNaN || a.isNaN || b.isNaN || b <= a) return 0;
     if (x < a) return 0;
     if (x >= b) return 1;
     return (x - a) / (b - a);

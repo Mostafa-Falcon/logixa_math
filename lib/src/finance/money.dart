@@ -29,6 +29,23 @@ class Money implements Comparable<Money> {
     return Money.fromMinorUnits(BigInt.zero, scale: scale, currency: currency);
   }
 
+  /// Creates a monetary amount from exact integer [minorUnits] with full
+  /// runtime validation that also holds in release builds.
+  ///
+  /// Unlike the `const` [Money.fromMinorUnits] constructor — which can only
+  /// use `assert` because Dart forbids throwing from a const constructor —
+  /// this factory throws [ArgumentError] when [scale] is outside `[0, 12]` or
+  /// [currency] is blank, in both debug and release mode. Prefer it whenever
+  /// the scale/currency come from untrusted input.
+  factory Money.fromMinorUnitsChecked(
+    BigInt minorUnits, {
+    int scale = 2,
+    String currency = 'USD',
+  }) {
+    _validateScaleAndCurrency(scale, currency);
+    return Money.fromMinorUnits(minorUnits, scale: scale, currency: currency);
+  }
+
   /// Creates a monetary amount from a decimal [amount], rounding
   /// half-away-from-zero.
   ///

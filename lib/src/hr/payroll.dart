@@ -87,10 +87,16 @@ class Payroll {
   /// Progressive tax across [brackets] (`{ceil, rate}` in ascending `ceil` order).
   ///
   /// Returns `0` when [gross] <= 0 or [brackets] is empty.
+  /// Throws [ArgumentError] when [gross] is not finite, when [brackets] are
+  /// not in ascending ceiling order, or when any rate is not finite or outside
+  /// `[0, 1]`.
   static double progressiveTax(
     double gross,
     List<Map<String, double>> brackets,
   ) {
+    if (!gross.isFinite) {
+      throw ArgumentError.value(gross, 'gross', 'Must be finite.');
+    }
     if (gross <= 0 || brackets.isEmpty) return 0;
     var remaining = gross;
     var totalTax = 0.0;
@@ -98,6 +104,7 @@ class Payroll {
     for (final b in brackets) {
       final ceil = b['ceil']!;
       final rate = b['rate']!;
+      _validateBracket(prevCeil, ceil, rate);
       final slab = ceil - prevCeil;
       if (slab <= 0) continue;
       if (remaining <= slab) {
@@ -111,12 +118,20 @@ class Payroll {
   }
 
   /// Progressive tax across typed [brackets] in ascending [TaxBracket.ceiling] order.
+  ///
+  /// Throws [ArgumentError] when [gross] is not finite, when [brackets] are
+  /// not in ascending [TaxBracket.ceiling] order, or when any
+  /// [TaxBracket.rate] is not finite or outside `[0, 1]`.
   static double progressiveTaxTyped(double gross, List<TaxBracket> brackets) {
-    if (!gross.isFinite || gross <= 0 || brackets.isEmpty) return 0;
+    if (!gross.isFinite) {
+      throw ArgumentError.value(gross, 'gross', 'Must be finite.');
+    }
+    if (gross <= 0 || brackets.isEmpty) return 0;
     var remaining = gross;
     var totalTax = 0.0;
     var prevCeil = 0.0;
     for (final b in brackets) {
+      _validateBracket(prevCeil, b.ceiling, b.rate);
       final slab = b.ceiling - prevCeil;
       if (slab <= 0) continue;
       if (remaining <= slab) {
@@ -127,6 +142,19 @@ class Payroll {
       prevCeil = b.ceiling;
     }
     return totalTax;
+  }
+
+  /// Validates one tax bracket against the previous ceiling.
+  static void _validateBracket(double prevCeil, double ceil, double rate) {
+    if (ceil.isNaN || ceil <= prevCeil) {
+      throw ArgumentError(
+        'Tax brackets must be in strictly ascending ceiling order '
+        '($prevCeil -> $ceil).',
+      );
+    }
+    if (!rate.isFinite || rate < 0 || rate > 1) {
+      throw ArgumentError.value(rate, 'rate', 'Must be finite and in [0, 1].');
+    }
   }
 
   /// Effective tax rate using typed [brackets].
@@ -144,8 +172,17 @@ class Payroll {
   ) => gross <= 0 ? 0 : progressiveTax(gross, brackets) / gross;
 
   /// Overtime pay = `rate * hours * multiplier`.
-  static double overtime(double rate, double hours, double multiplier) =>
-      rate * hours * multiplier;
+  ///
+  /// Throws [ArgumentError] when any argument is not finite or is negative.
+  static double overtime(double rate, double hours, double multiplier) {
+    if (!rate.isFinite || !hours.isFinite || !multiplier.isFinite) {
+      throw ArgumentError('overtime arguments must be finite.');
+    }
+    if (rate < 0 || hours < 0 || multiplier < 0) {
+      throw ArgumentError('overtime arguments must be >= 0.');
+    }
+    return rate * hours * multiplier;
+  }
 
   /// Bonus = `base * percent`.
   static double bonus(double base, double percent) => base * percent;

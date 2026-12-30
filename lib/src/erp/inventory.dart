@@ -108,7 +108,20 @@ class Inventory {
   }
 
   /// Safety stock using service-level z-score: `zScore * stdDev * sqrt(leadTime)`.
+  ///
+  /// Throws [ArgumentError] when [zScore], [stdDev] or [leadTime] is not
+  /// finite, or when [zScore] or [stdDev] is negative (a negative safety
+  /// stock is not meaningful).
   static double safetyStock(double zScore, double stdDev, double leadTime) {
+    if (!zScore.isFinite || !stdDev.isFinite || !leadTime.isFinite) {
+      throw ArgumentError('safetyStock arguments must be finite.');
+    }
+    if (zScore < 0) {
+      throw ArgumentError.value(zScore, 'zScore', 'Must be >= 0.');
+    }
+    if (stdDev < 0) {
+      throw ArgumentError.value(stdDev, 'stdDev', 'Must be >= 0.');
+    }
     if (leadTime <= 0 || stdDev <= 0) return 0;
     return zScore * stdDev * sqrt(leadTime);
   }
@@ -125,8 +138,22 @@ class Inventory {
   }
 
   /// Fill rate = `1 - (stockouts / demand)`. Returns `1` if [demand] == 0.
-  static double fillRate(double demand, double stockouts) =>
-      demand == 0 ? 1 : (1 - stockouts / demand).clamp(0.0, 1.0);
+  ///
+  /// Throws [ArgumentError] when [demand] or [stockouts] is not finite or is
+  /// negative (a negative demand/stockout has no physical meaning and used to
+  /// silently clamp to `1`).
+  static double fillRate(double demand, double stockouts) {
+    if (!demand.isFinite || !stockouts.isFinite) {
+      throw ArgumentError('fillRate arguments must be finite.');
+    }
+    if (demand < 0) {
+      throw ArgumentError.value(demand, 'demand', 'Must be >= 0.');
+    }
+    if (stockouts < 0) {
+      throw ArgumentError.value(stockouts, 'stockouts', 'Must be >= 0.');
+    }
+    return demand == 0 ? 1 : (1 - stockouts / demand).clamp(0.0, 1.0);
+  }
 
   /// Gross Margin Return on Inventory Investment (`grossMargin / avgInventoryCost`).
   static double gmroii(double grossMargin, double avgInventoryCost) =>
@@ -145,13 +172,24 @@ class Inventory {
       : (recordedInventory - actualInventory) / recordedInventory;
 
   /// Weighted Average Cost (WAC) across typed [batches].
+  ///
+  /// Batches with non-finite or non-positive quantity, or non-finite or
+  /// negative unit cost, are rejected with [ArgumentError] instead of being
+  /// silently skipped.
   static double weightedAverageCostTyped(List<StockBatch> batches) {
     var totalQty = 0.0;
     var totalValue = 0.0;
     for (final batch in batches) {
-      if (batch.quantity > 0 &&
-          batch.quantity.isFinite &&
-          batch.unitCost.isFinite) {
+      if (!batch.quantity.isFinite || !batch.unitCost.isFinite) {
+        throw ArgumentError('StockBatch quantity and unitCost must be finite.');
+      }
+      if (batch.quantity < 0) {
+        throw ArgumentError.value(batch.quantity, 'quantity', 'Must be >= 0.');
+      }
+      if (batch.unitCost < 0) {
+        throw ArgumentError.value(batch.unitCost, 'unitCost', 'Must be >= 0.');
+      }
+      if (batch.quantity > 0) {
         totalQty += batch.quantity;
         totalValue += batch.quantity * batch.unitCost;
       }
@@ -160,11 +198,15 @@ class Inventory {
   }
 
   /// Type-safe ABC Pareto classification returning immutable [AbcClassifiedItem]s.
+  ///
+  /// Throws [ArgumentError] when [aThreshold] or [bThreshold] is outside
+  /// `(0, 1]` or `aThreshold >= bThreshold`.
   static List<AbcClassifiedItem> abcClassificationTyped(
     List<InventoryValueItem> items, {
     double aThreshold = 0.7,
     double bThreshold = 0.9,
   }) {
+    _validateAbcThresholds(aThreshold, bThreshold);
     if (items.isEmpty) return const [];
     final sorted = List<InventoryValueItem>.from(items)
       ..sort((a, b) => b.annualValue.compareTo(a.annualValue));
@@ -194,12 +236,24 @@ class Inventory {
   }
 
   /// Weighted Average Cost (WAC) across stock [batches] (`{quantity, unitCost}`).
+  ///
+  /// Throws [ArgumentError] when any `quantity` or `unitCost` is non-finite or
+  /// negative, instead of silently skipping the row.
   static double weightedAverageCost(List<Map<String, double>> batches) {
     var totalQty = 0.0;
     var totalValue = 0.0;
     for (final batch in batches) {
       final qty = batch['quantity'] ?? 0;
       final cost = batch['unitCost'] ?? 0;
+      if (!qty.isFinite || !cost.isFinite) {
+        throw ArgumentError('Batch quantity and unitCost must be finite.');
+      }
+      if (qty < 0) {
+        throw ArgumentError.value(qty, 'quantity', 'Must be >= 0.');
+      }
+      if (cost < 0) {
+        throw ArgumentError.value(cost, 'unitCost', 'Must be >= 0.');
+      }
       if (qty > 0) {
         totalQty += qty;
         totalValue += qty * cost;
@@ -213,11 +267,13 @@ class Inventory {
   ///
   /// Uses cumulative share before adding the current item so a single dominant
   /// item exceeding [aThreshold] is still properly classified as `'A'`.
+  /// Throws [ArgumentError] when thresholds are out of range or unordered.
   static List<Map<String, dynamic>> abcClassification(
     List<Map<String, dynamic>> items, {
     double aThreshold = 0.7,
     double bThreshold = 0.9,
   }) {
+    _validateAbcThresholds(aThreshold, bThreshold);
     if (items.isEmpty) return [];
     final sorted = items.map(Map<String, dynamic>.from).toList()
       ..sort(
@@ -243,5 +299,18 @@ class Inventory {
       }
     }
     return sorted;
+  }
+
+  /// Validates ABC thresholds: both must lie in `(0, 1]` and `a < b`.
+  static void _validateAbcThresholds(double a, double b) {
+    if (!a.isFinite || a <= 0 || a > 1) {
+      throw ArgumentError.value(a, 'aThreshold', 'Must be in (0, 1].');
+    }
+    if (!b.isFinite || b <= 0 || b > 1) {
+      throw ArgumentError.value(b, 'bThreshold', 'Must be in (0, 1].');
+    }
+    if (a >= b) {
+      throw ArgumentError('aThreshold ($a) must be < bThreshold ($b).');
+    }
   }
 }

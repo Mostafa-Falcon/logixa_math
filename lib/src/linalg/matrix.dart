@@ -358,7 +358,16 @@ class Matrix {
   }
 
   /// Numerical rank of the matrix using row echelon form.
+  ///
+  /// Throws [ArgumentError] when [tolerance] is not finite or is negative.
   int rank({double tolerance = 1e-10}) {
+    if (!tolerance.isFinite || tolerance < 0) {
+      throw ArgumentError.value(
+        tolerance,
+        'tolerance',
+        'Must be finite and >= 0.',
+      );
+    }
     final work = toRows();
     var r = 0;
     for (var c = 0; c < cols && r < rows; c++) {
