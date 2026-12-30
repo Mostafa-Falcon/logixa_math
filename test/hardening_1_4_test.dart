@@ -22,8 +22,9 @@ void main() {
       final t0 = DateTime.utc(2024);
       final t1 = DateTime.utc(2024, 1, 2);
       final value = Finance.xnpv([-100.0, 100.0], [t0, t1], 0.1);
-      // -100 + 100 / 1.1 for a single 1/365-year gap.
-      expect(value, closeTo(-9.090909090909093, 1e-12));
+      // One day is 1/365 of a year under Actual/365:
+      // -100 + 100 / 1.1^(1/365) = -0.026108969...
+      expect(value, closeTo(-0.026108969, 1e-8));
     });
 
     test('returns 0 for mismatched lengths and NaN for rate <= -1', () {
@@ -56,6 +57,72 @@ void main() {
         ).abs(),
         lessThan(1e-6),
       );
+    });
+  });
+
+  group('Finance.xirr multiple roots', () {
+    // A cash-flow schedule can legitimately admit more than one IRR. This
+    // polynomial has exact roots at 10% and 20%:
+    //   f(x) = -100 x^2 + 230 x - 132 = -100 (x - 1.1)(x - 1.2)
+    // With 365-day offsets the exponents are exactly 1 and 2, so XNPV equals
+    // f(1 + r) and the two roots are analytically known.
+    final dates = [DateTime.utc(2021), DateTime.utc(2022), DateTime.utc(2023)];
+    const flows = [-100.0, 230.0, -132.0];
+
+    test('the bracketed root is a true zero of XNPV', () {
+      final rate = Finance.xirr(flows, dates);
+      expect(rate, isNotNull);
+      // The solver scans from -99.99% upwards and returns the FIRST bracket it
+      // crosses, which for this schedule is the 10% root (not the 20% one).
+      expect(rate, closeTo(0.10, 1e-6));
+      expect(
+        Finance.xnpv(flows, dates, rate!).abs(),
+        lessThan(1e-6),
+        reason: 'reported XIRR must zero XNPV',
+      );
+    });
+
+    test(
+      'XNPV is also zero at the second root while the sign stays negative',
+      () {
+        double atRoot(double r) => Finance.xnpv(flows, dates, r);
+
+        // 20% is the second mathematical root: XNPV(0.20) == 0 analytically.
+        // Between the roots the polynomial is positive, outside it is negative:
+        //   +100 (x - 1.1)(x - 1.2)  with x = 1 + r
+        // so the sign only flips twice, and the grid scan returns the FIRST
+        // bracket (10%), never the 20% root.
+        expect(atRoot(0.20).abs(), lessThan(1e-6));
+        expect(atRoot(0.05), lessThan(0)); // below the first root
+        expect(atRoot(0.15), greaterThan(0)); // strictly between the roots
+        expect(atRoot(0.30), lessThan(0)); // above the second root
+        // And the first root found is the smaller one, so a caller can rely on
+        // "first bracketed root" rather than an arbitrary root.
+        final solved = Finance.xirr(flows, dates)!;
+        expect(solved, closeTo(0.10, 1e-6));
+        expect(solved, lessThan(0.15));
+      },
+    );
+
+    test('returns the same root regardless of input order', () {
+      final sorted = Finance.xirr(flows, dates);
+      final shuffled = Finance.xirr(
+        [flows[2], flows[0], flows[1]],
+        [dates[2], dates[0], dates[1]],
+      );
+      expect(sorted, isNotNull);
+      expect(shuffled, closeTo(sorted!, 1e-9));
+    });
+
+    test('no root in range returns null instead of an endpoint guess', () {
+      final t0 = DateTime.utc(2021);
+      // Extreme negative return: -1000 followed 1 day later by +1 needs a rate
+      // far below the -99.99% floor of the scan grid, so no bracket exists.
+      final rate = Finance.xirr(
+        [-1000.0, 1.0],
+        [t0, t0.add(const Duration(days: 1))],
+      );
+      expect(rate, isNull);
     });
   });
 

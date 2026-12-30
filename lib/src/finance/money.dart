@@ -81,7 +81,7 @@ class Money implements Comparable<Money> {
   }) {
     _validateScaleAndCurrency(scale, currency);
     final trimmed = decimal.trim();
-    final match = RegExp(r'^([+-]?)(\d+)(?:\.(\d+))?$').firstMatch(trimmed);
+    final match = _parsePattern.firstMatch(trimmed);
     if (match == null) {
       throw FormatException('Invalid monetary string: "$decimal"');
     }
@@ -306,6 +306,10 @@ class Money implements Comparable<Money> {
     }
   }
 
+  // Hoisted out of `Money.parse` because parsing runs once per money value
+  // and allocating the same pattern on every call adds avoidable garbage.
+  static final RegExp _parsePattern = RegExp(r'^([+-]?)(\d+)(?:\.(\d+))?$');
+
   static void _validateScaleAndCurrency(int scale, String currency) {
     if (scale < 0 || scale > 12) {
       throw ArgumentError.value(scale, 'scale', 'Must be in [0, 12].');
@@ -328,7 +332,8 @@ class Money implements Comparable<Money> {
     }
     var text = value.toString();
     // Normalise scientific notation (for example `1.5e-7`) into plain digits.
-    final expIndex = text.indexOf(RegExp('[eE]'));
+    final lowerExp = text.indexOf('e');
+    final expIndex = lowerExp >= 0 ? lowerExp : text.indexOf('E');
     var exponent = 0;
     if (expIndex >= 0) {
       exponent = int.parse(text.substring(expIndex + 1));

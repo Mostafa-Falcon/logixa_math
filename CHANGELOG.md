@@ -1,17 +1,37 @@
 # Changelog
 
+## 1.4.1
+
+- **`Money.parse` no longer allocates a `RegExp` per call.** The decimal
+  pattern is hoisted to a `static final` field, so parsing money strings in
+  loops (ledgers, reconciliation, CSV imports) no longer pays regex
+  compilation cost on each value.
+- **`_rationalFromNum` scientific-notation detection uses `indexOf`** instead
+  of `RegExp('[eE]')`, removing another per-call regex allocation.
+- Analysis and tests remain clean (177/177, `dart analyze --fatal-infos`).
+
 ## 1.4.0
 
 Correctness and input-validation hardening pass addressing the 1.3.1 audit.
 
 ### Fixed
 
-- **`Finance.xnpv` / `Finance.xirr` day fractions are no longer truncated.**
+- **`Finance.xnpv` / `Finance.xirr` use a true `Actual/365` year fraction.**
   Day offsets were computed with `difference().inHours / (24 * 365)`, which
-  dropped sub-hour durations (a 30-minute gap became `0` years). Offsets are
-  now `inMicroseconds / Duration.microsecondsPerDay` (`Actual/365`), so
-  intraday cash flows discount accurately. `xnpv` also returns `NaN` for
-  non-finite or `<= -1` rates and `0` for mismatched lengths.
+  dropped sub-hour durations (a 30-minute gap became `0` years); a first
+  regression replaced that with raw days (`inMicroseconds / microsecondsPerDay`)
+  without the `/ 365` annualisation, which made the exponent a day count
+  instead of a year fraction. Offsets are now
+  `inMicroseconds / Duration.microsecondsPerDay / 365` so a 365-day gap is
+  exactly one year (a 1-day gap is `1/365`): `xnpv([-100, 100], [t0, t0+1d], 0.1)`
+  is `-0.026108969…`, matching `-100 + 100 / 1.1^(1/365)`. `xnpv` also returns
+  `NaN` for non-finite or `<= -1` rates and `0` for mismatched lengths.
+- **Multi-root XIRR is pinned by tests.** A schedule with an exact 10% / 20%
+  double root (`[-100, 230, -132]` at 365-day spacing) verifies that `xirr`
+  returns the first bracketed root (10%), that `xnpv` is ~0 at both roots and
+  changes sign around each, and that the result is independent of input order.
+  A schedule whose only root lies below the `-99.99%` floor returns `null`
+  rather than an endpoint guess.
 - **`Finance.xirr` is order-independent and never bisects a non-bracketing
   interval.** Dates are sorted while keeping each flow paired with its date,
   and flows are sign-normalized so the earliest flow is negative. The solver

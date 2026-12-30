@@ -148,9 +148,10 @@ class Finance {
   /// length. Returns `NaN` when [rate] is not finite or `<= -1`.
   ///
   /// Day fractions are computed from the full sub-day duration in
-  /// microseconds (`inMicroseconds / Duration.microsecondsPerDay`), not from
-  /// truncated whole hours, so cash flows that are minutes apart are
-  /// discounted accurately.
+  /// microseconds (`inMicroseconds / Duration.microsecondsPerDay`) divided by
+  /// `365`, i.e. the `Actual/365` year fraction used by the XIRR convention.
+  /// Sub-day precision is preserved (whole hours are not truncated), so cash
+  /// flows that are minutes apart are discounted accurately.
   static double xnpv(
     List<double> cashFlows,
     List<DateTime> dates,
@@ -161,8 +162,11 @@ class Finance {
     final t0 = dates.first;
     var total = 0.0;
     for (var i = 0; i < cashFlows.length; i++) {
+      // Actual/365 year fraction: full sub-day duration in days, annualised.
       final days =
-          dates[i].difference(t0).inMicroseconds / Duration.microsecondsPerDay;
+          dates[i].difference(t0).inMicroseconds /
+          Duration.microsecondsPerDay /
+          365.0;
       total += cashFlows[i] / pow(1 + rate, days);
     }
     return total;
