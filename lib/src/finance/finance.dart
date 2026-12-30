@@ -326,40 +326,30 @@ class Finance {
     final flip = sortedFlows.first > 0 ? -1.0 : 1.0;
     final flows = [for (final c in sortedFlows) c * flip];
 
-    const grid = <double>[
+    // Build an adaptive dense grid across (-0.9999, 1000]:
+    // - 0.002 resolution in [-0.5, 0.5] so close double roots (e.g. 10% & 11%)
+    //   have opposite signs at intermediate sample points,
+    // - 0.02 resolution in (0.5, 2.0] and 0.01 resolution in [-0.95, -0.5),
+    // - a coarse tail above 200% up to 1000.
+    // The sub-ranges are contiguous (no gap at the 0.5 / 2.0 boundaries):
+    // a root that falls inside a gap would never be bracketed and XIRR would
+    // report "no root" for a valid schedule.
+    final grid = <double>[
       -0.9999,
       -0.999,
+      -0.995,
       -0.99,
-      -0.95,
-      -0.9,
-      -0.8,
-      -0.7,
-      -0.6,
-      -0.5,
-      -0.4,
-      -0.3,
-      -0.2,
-      -0.1,
-      -0.05,
-      -0.01,
-      0,
-      0.01,
-      0.05,
-      0.08,
-      0.12,
-      0.16,
-      0.22,
-      0.3,
-      0.4,
-      0.5,
-      0.75,
-      1,
-      1.5,
-      2,
+      -0.98,
+      for (var r = -0.95; r < -0.50; r += 0.01) r,
+      for (var r = -0.50; r <= 0.50 + 1e-9; r += 0.002) r,
+      for (var r = 0.51; r <= 2.0 + 1e-9; r += 0.02) r,
       3,
       5,
       10,
+      25,
+      50,
       100,
+      250,
       1000,
     ];
 
@@ -369,13 +359,14 @@ class Finance {
     void addRoot(double candidate) {
       if (!candidate.isFinite) return;
       for (final existing in roots) {
-        if ((existing - candidate).abs() < 1e-7) return;
+        if ((existing - candidate).abs() < 1e-6) return;
       }
       roots.add(candidate);
     }
 
     var lo = grid.first;
     var flo = xnpv(flows, sortedDates, lo);
+    var prevSlopeSign = 0;
 
     for (var i = 1; i < grid.length; i++) {
       final hi = grid[i];
@@ -383,10 +374,11 @@ class Finance {
       if (!flo.isFinite || !fhi.isFinite) {
         lo = hi;
         flo = fhi;
+        prevSlopeSign = 0;
         continue;
       }
-      if (flo.abs() < 1e-12) addRoot(lo);
-      if (fhi.abs() < 1e-12) addRoot(hi);
+      if (flo.abs() < 1e-11) addRoot(lo);
+      if (fhi.abs() < 1e-11) addRoot(hi);
       if (flo.sign != fhi.sign) {
         var bLo = lo;
         var bHi = hi;
@@ -406,6 +398,47 @@ class Finance {
             bLo = mid;
             bFlo = fmid;
           }
+        }
+      } else {
+        // Golden-section minimization inside same-sign intervals around a slope
+        // reversal to catch even-multiplicity (tangent) roots such as (r - 0.1)^2 = 0.
+        final diff = fhi - flo;
+        final slopeSign = diff == 0 ? 0 : (diff > 0 ? 1 : -1);
+        if (prevSlopeSign != 0 &&
+            slopeSign != 0 &&
+            slopeSign != prevSlopeSign) {
+          const invPhi = 0.6180339887498949;
+          var gLo = grid[i - 2];
+          var gHi = hi;
+          var x1 = gHi - invPhi * (gHi - gLo);
+          var x2 = gLo + invPhi * (gHi - gLo);
+          var f1 = xnpv(flows, sortedDates, x1).abs();
+          var f2 = xnpv(flows, sortedDates, x2).abs();
+          for (var iter = 0; iter < 90; iter++) {
+            totalIterations++;
+            if ((gHi - gLo) < 1e-12) break;
+            if (f1 < f2) {
+              gHi = x2;
+              x2 = x1;
+              f2 = f1;
+              x1 = gHi - invPhi * (gHi - gLo);
+              f1 = xnpv(flows, sortedDates, x1).abs();
+            } else {
+              gLo = x1;
+              x1 = x2;
+              f1 = f2;
+              x2 = gLo + invPhi * (gHi - gLo);
+              f2 = xnpv(flows, sortedDates, x2).abs();
+            }
+          }
+          final bestRate = (gLo + gHi) / 2;
+          final bestVal = xnpv(flows, sortedDates, bestRate);
+          if (bestVal.isFinite && bestVal.abs() < 1e-6) {
+            addRoot(bestRate);
+          }
+        }
+        if (slopeSign != 0) {
+          prevSlopeSign = slopeSign;
         }
       }
       lo = hi;

@@ -18,7 +18,8 @@ class Money implements Comparable<Money> {
     this.minorUnits, {
     this.scale = 2,
     this.currency = 'USD',
-  }) : assert(scale >= 0 && scale <= 12, 'scale must be in [0, 12]');
+  }) : assert(scale >= 0 && scale <= 12, 'scale must be in [0, 12]'),
+       assert(currency != '', 'currency must not be empty');
 
   /// Creates a zero amount for [currency] and [scale].
   ///

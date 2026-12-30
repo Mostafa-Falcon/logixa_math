@@ -127,6 +127,44 @@ void main() {
       ], dates.take(2).toList());
       expect(sameSign.hasRoot, isFalse);
       expect(sameSign.failureReason, isNotNull);
+
+      // Closely spaced roots (0.10 and 0.11) separated by 0.01 must both be found.
+      final closeRoots = Finance.xirrWithDiagnostics(const [
+        -100,
+        221,
+        -122.1,
+      ], dates);
+      expect(closeRoots.hasRoot, isTrue);
+      expect(closeRoots.hasMultipleRoots, isTrue);
+      expect(closeRoots.roots, hasLength(2));
+      expect(closeRoots.roots[0], closeTo(0.10, 1e-4));
+      expect(closeRoots.roots[1], closeTo(0.11, 1e-4));
+
+      // Tangent double root (NPV touches 0 at r = 0.10 without crossing 0).
+      final tangentRoot = Finance.xirrWithDiagnostics(const [
+        -100,
+        220,
+        -121,
+      ], dates);
+      expect(tangentRoot.hasRoot, isTrue);
+      expect(tangentRoot.roots.first, closeTo(0.10, 1e-3));
+
+      // Roots across the 0.5 / 2.0 grid boundaries: the adaptive grid must
+      // stay contiguous, otherwise a valid schedule with a root just above
+      // 50% (e.g. 51%) is reported as "no root".
+      for (final (flows, expectedRate) in <(List<double>, double)>[
+        (const [-100, 302, -228.01], 0.51),
+        (const [-100, 400, -400], 1.0),
+        (const [-100, 600, -900], 2.0),
+      ]) {
+        final boundary = Finance.xirrWithDiagnostics(flows, dates);
+        expect(boundary.hasRoot, isTrue, reason: 'flows=$flows');
+        expect(
+          boundary.roots.any((r) => (r - expectedRate).abs() < 1e-4),
+          isTrue,
+          reason: 'flows=$flows roots=${boundary.roots}',
+        );
+      }
     });
 
     test('Money minor-unit allocation conserves total across prime splits', () {
