@@ -1,6 +1,8 @@
 import 'dart:async';
-import 'dart:isolate';
 
+import 'package:logixa_math/src/core/lx_isolate_io.dart'
+    if (dart.library.js_interop) 'package:logixa_math/src/core/lx_isolate_web.dart'
+    as isolate_runner;
 import 'package:logixa_math/src/core/math_event.dart';
 import 'package:logixa_math/src/core/numeric.dart';
 import 'package:logixa_math/src/linalg/matrix.dart';
@@ -28,12 +30,15 @@ const int kLxMathIsolateMinFftLength = 2048;
 /// future completes with the result, or with the error thrown by
 /// [computation] when it fails.
 ///
+/// On the web there is no `dart:isolate`, so [computation] runs inline on the
+/// main event loop (the returned `Future` still resolves asynchronously).
+///
 /// Prefer the typed helpers in [LxMathAsync] when one of them matches your
 /// operation — they handle serialization and telemetry for you.
 Future<R> lxCompute<R>(
   FutureOr<R> Function(Object? message) computation,
   Object? message,
-) => Isolate.run(() => computation(message));
+) => isolate_runner.lxRunOnBackground(computation, message);
 
 /// Asynchronous, isolate-friendly entry points for the heaviest operations
 /// in `logixa_math`.
@@ -69,8 +74,9 @@ abstract final class LxMathAsync {
     if (work < threshold) {
       return a * b;
     }
-    final result = await Isolate.run(
-      () => _matrixMultiplyIsolate(a.toRows(), b.toRows()),
+    final result = await isolate_runner.lxRunOnBackground(
+      (_) => _matrixMultiplyIsolate(a.toRows(), b.toRows()),
+      null,
     );
     return Matrix.fromRows(result);
   }
@@ -91,8 +97,9 @@ abstract final class LxMathAsync {
     if (a.rows * a.rows < threshold) {
       return a.solve(b);
     }
-    final rows = await Isolate.run(
-      () => _matrixSolveIsolate(a.toRows(), b.values),
+    final rows = await isolate_runner.lxRunOnBackground(
+      (_) => _matrixSolveIsolate(a.toRows(), b.values),
+      null,
     );
     return rows == null ? null : Vector(rows);
   }
@@ -107,7 +114,10 @@ abstract final class LxMathAsync {
       return (re.toList(growable: false), im.toList(growable: false));
     }
     final input = List<double>.of(signal, growable: false);
-    final result = await Isolate.run(() => _fftIsolate(input));
+    final result = await isolate_runner.lxRunOnBackground(
+      (_) => _fftIsolate(input),
+      null,
+    );
     return result;
   }
 

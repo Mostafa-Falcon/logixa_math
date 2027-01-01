@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.1
+
+- **Web compatibility.** `LxMathAsync` / `lxCompute` no longer import
+  `dart:isolate` directly; the background runner is selected through a
+  conditional import (`lx_isolate_io.dart` on native platforms,
+  `lx_isolate_web.dart` on web). The web build now compiles and the package
+  supports all 6 pub.dev platforms. On the web the helpers run inline on the
+  main event loop while keeping the same `Future` API.
+- **`meta` constraint** raised to `^1.16.0`.
+
 ## 1.5.0
 
 - **Multi-root XIRR & Diagnostics (`Finance.xirrAll`,
